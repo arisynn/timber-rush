@@ -93,11 +93,37 @@ export function initTelegramApp(): TelegramBootInfo {
     if (fromStart) startRoomCode = fromStart;
   }
 
+  // Fallback: accept forwarded identity from JorjiGame Hub iframe (?hub_tg_id=...&hub_name=...)
+  if (!user) {
+    const hubTgIdRaw = params.get('hub_tg_id');
+    const hubName = params.get('hub_name')?.trim();
+    const parsedTgId = hubTgIdRaw && /^\d+$/.test(hubTgIdRaw) ? Number(hubTgIdRaw) : null;
+    if (parsedTgId) {
+      user = {
+        telegramId: parsedTgId,
+        displayName: (hubName || params.get('hub_user') || `TG-${parsedTgId}`).slice(0, 24),
+        username: params.get('hub_user') || null,
+        avatarUrl: params.get('hub_avatar') || null,
+      };
+    }
+  }
+
   return {
-    isTelegram: Boolean(tg),
+    isTelegram: Boolean(tg) || params.get('hub') === '1',
     user,
     startRoomCode,
   };
+}
+
+export function notifyHubProfileUpdated(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'jorji:profile-updated' }, '*');
+    }
+  } catch {
+    // Ignore cross-origin postMessage restrictions
+  }
 }
 
 export function telegramHaptic(kind: 'light' | 'medium' | 'success' | 'error'): void {

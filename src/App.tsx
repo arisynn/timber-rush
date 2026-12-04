@@ -35,7 +35,7 @@ import {
   type TimberProfileRow,
   type TimberRoomRow,
 } from './lib/supabase.ts';
-import { initTelegramApp, telegramHaptic } from './lib/telegram.ts';
+import { initTelegramApp, notifyHubProfileUpdated, telegramHaptic } from './lib/telegram.ts';
 
 interface LocalSave {
   displayName: string;
@@ -423,6 +423,7 @@ export function App() {
       }).then((res) => {
         if (res.profile) setProfile(res.profile);
         setLastReward({ xp: res.xpDelta, coins: res.coinsAdded });
+        notifyHubProfileUpdated();
       });
     } else if (mode === 'online' && activeRoom && myRole) {
       duelBroadcastRef.current?.sendFrame({
@@ -711,6 +712,7 @@ export function App() {
         ? await equipCosmetic(kind, skinId)
         : await unlockCosmetic(kind, skinId);
       setProfile(updated);
+      notifyHubProfileUpdated();
       sfx.playCoin();
     } catch (err) {
       setShopError(err instanceof Error ? err.message : 'Gagal memproses skin.');
