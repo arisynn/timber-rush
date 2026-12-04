@@ -35,7 +35,13 @@ import {
   type TimberProfileRow,
   type TimberRoomRow,
 } from './lib/supabase.ts';
-import { initTelegramApp, notifyHubProfileUpdated, telegramHaptic } from './lib/telegram.ts';
+import {
+  bindTelegramBackButton,
+  initTelegramApp,
+  navigateToJorjiHub,
+  notifyHubProfileUpdated,
+  telegramHaptic,
+} from './lib/telegram.ts';
 
 interface LocalSave {
   displayName: string;
@@ -640,6 +646,20 @@ export function App() {
     setGameState(preview);
   }, [activeRoom]);
 
+  const goToJorjiHub = useCallback(() => {
+    navigateToJorjiHub({
+      hubUrl: tgBoot.hubReturnUrl,
+      displayName,
+      telegramId: tgBoot.user?.telegramId ?? profile?.telegram_id ?? null,
+      username: tgBoot.user?.username ?? profile?.username ?? null,
+      avatarUrl: tgBoot.user?.avatarUrl ?? profile?.avatar_url ?? null,
+    });
+  }, [tgBoot, displayName, profile]);
+
+  useEffect(() => {
+    return bindTelegramBackButton(screen === 'menu', goToJorjiHub);
+  }, [screen, goToJorjiHub]);
+
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -839,11 +859,21 @@ export function App() {
             transition={{ duration: 0.22 }}
           >
             <div className="menu-topbar">
-              <div className="hud-card">
-                <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
-                <div className="hud-player-text">
-                  <div className="hud-name">{displayName}</div>
-                  <div className="hud-sub">BEST {bestScore}</div>
+              <div className="hud-left-group">
+                <button
+                  type="button"
+                  className="hub-back-pixel-btn"
+                  title="Kembali ke JorjiGame Hub"
+                  onClick={goToJorjiHub}
+                >
+                  ◀ HUB
+                </button>
+                <div className="hud-card">
+                  <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
+                  <div className="hud-player-text">
+                    <div className="hud-name">{displayName}</div>
+                    <div className="hud-sub">BEST {bestScore}</div>
+                  </div>
                 </div>
               </div>
 
