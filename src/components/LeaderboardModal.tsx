@@ -6,14 +6,12 @@ import { fetchTimberLeaderboard, isSupabaseConfigured, type TimberProfileRow } f
 interface LeaderboardModalProps {
   open: boolean;
   myProfileId: number | null;
-  onOpenHubLeaderboard: () => void;
   onClose: () => void;
 }
 
 export function LeaderboardModal({
   open,
   myProfileId,
-  onOpenHubLeaderboard,
   onClose,
 }: LeaderboardModalProps) {
   const [rows, setRows] = useState<TimberProfileRow[]>([]);
@@ -54,13 +52,6 @@ export function LeaderboardModal({
           <div className="modal-header-actions">
             <button
               type="button"
-              className="pixel-btn small btn-gold"
-              onClick={onOpenHubLeaderboard}
-            >
-              HUB RANK ↗
-            </button>
-            <button
-              type="button"
               className="modal-close-btn"
               aria-label="Tutup"
               onClick={onClose}
@@ -86,9 +77,12 @@ export function LeaderboardModal({
                 <div key={row.id} className={`room-item ${isMe ? 'lb-me' : ''}`}>
                   <div className="lb-rank">#{idx + 1}</div>
                   <img
-                    src={pSkin.portraitUrl}
+                    src={row.avatar_url || pSkin.portraitUrl}
                     alt={row.display_name}
                     className="room-avatar pixel-img"
+                    onError={(e) => {
+                      e.currentTarget.src = pSkin.portraitUrl;
+                    }}
                   />
                   <div className="room-info">
                     <div className="room-title">

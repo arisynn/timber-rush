@@ -252,9 +252,43 @@ export async function joinOnlineRoom(params: {
     .maybeSingle();
 
   if (fetchError) throw new Error(fetchError.message);
-  if (!existing) throw new Error(`Room "${code}" tidak ditemukan.`);
 
-  const room = existing as TimberRoomRow;
+  let room = existing as TimberRoomRow | null;
+
+  // Instant Inline-Card Auto-Create: first player tapping a chat Duel card creates the room as Host!
+  if (!room) {
+    const { data: created, error: createError } = await supabase
+      .from('timber_rooms')
+      .insert({
+        code,
+        is_public: false,
+        status: 'waiting',
+        seed: randomSeed(),
+        host_id: userId,
+        host_name: cleanName,
+        host_player_skin: params.playerSkin,
+        host_tree_skin: params.treeSkin,
+      })
+      .select()
+      .single();
+
+    if (!createError && created) {
+      return created as TimberRoomRow;
+    }
+
+    // Handle concurrent click race: re-fetch room and join as Guest
+    const { data: raced } = await supabase
+      .from('timber_rooms')
+      .select('*')
+      .eq('code', code)
+      .maybeSingle();
+
+    if (!raced) {
+      throw new Error(createError?.message || `Room "${code}" tidak ditemukan.`);
+    }
+    room = raced as TimberRoomRow;
+  }
+
   if (room.host_id === userId || room.guest_id === userId) {
     return room;
   }

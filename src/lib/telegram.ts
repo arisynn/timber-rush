@@ -9,6 +9,7 @@ export interface TelegramBootInfo {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
   hubKey: string | null;
+  launchedFromHub: boolean;
   startRoomCode: string | null;
   hubReturnUrl: string;
 }
@@ -55,6 +56,7 @@ const DEFAULT_HUB_URL = 'https://jorji-game.vercel.app';
 const HUB_SESSION_USER_KEY = 'jorji_eco_user_v1';
 const HUB_SESSION_URL_KEY = 'jorji_eco_hub_url_v1';
 const HUB_SESSION_KEY_KEY = 'jorji_eco_hub_key_v1';
+const HUB_SESSION_ENTRY_KEY = 'jorji_eco_entry_v1';
 
 function getWebApp(): TelegramWebAppInstance | null {
   if (typeof window === 'undefined') return null;
@@ -155,10 +157,31 @@ export function initTelegramApp(): TelegramBootInfo {
     }
   }
 
+  const entryParam = params.get('entry');
+  let launchedFromHub = false;
+  if (entryParam === 'hub') {
+    launchedFromHub = true;
+    try {
+      sessionStorage.setItem(HUB_SESSION_ENTRY_KEY, 'hub');
+    } catch {}
+  } else if (entryParam === 'chat') {
+    launchedFromHub = false;
+    try {
+      sessionStorage.setItem(HUB_SESSION_ENTRY_KEY, 'chat');
+    } catch {}
+  } else if (hubParam && !params.get('tgWebAppStartParam') && !params.get('room')) {
+    launchedFromHub = true;
+  } else {
+    try {
+      launchedFromHub = sessionStorage.getItem(HUB_SESSION_ENTRY_KEY) === 'hub';
+    } catch {}
+  }
+
   return {
     isTelegram: Boolean(tg),
     user,
     hubKey,
+    launchedFromHub,
     startRoomCode,
     hubReturnUrl,
   };
@@ -193,6 +216,7 @@ export function navigateToJorjiHub(params: {
   hubKey?: string | null;
 }): void {
   const target = new URL(params.hubUrl || DEFAULT_HUB_URL);
+  target.searchParams.set('from_game', '1');
   if (params.tab && params.tab !== 'arcade') target.searchParams.set('tab', params.tab);
   if (params.hubKey) target.searchParams.set('hub_key', params.hubKey);
   if (params.telegramId) target.searchParams.set('hub_tg_id', String(params.telegramId));
@@ -216,5 +240,16 @@ export function telegramHaptic(kind: 'light' | 'medium' | 'success' | 'error'): 
 
 export function buildRoomInviteUrl(code: string): string {
   const cleanCode = code.trim().toUpperCase();
-  return `${DEFAULT_HUB_URL}/?game=timber-rush&room=${cleanCode}`;
+  const botUsername = (
+    (import.meta.env.VITE_TELEGRAM_BOT_USERNAME as string | undefined) || 'JorjiGameBot'
+  )
+    .replace(/^@/, '')
+    .trim();
+  const appShortName = (
+    (import.meta.env.VITE_TELEGRAM_APP_SHORT_NAME as string | undefined) || 'play'
+  ).trim();
+  if (appShortName) {
+    return `https://t.me/${botUsername}/${appShortName}?startapp=timber_${cleanCode}`;
+  }
+  return `https://t.me/${botUsername}?startapp=timber_${cleanCode}`;
 }

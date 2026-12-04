@@ -8,6 +8,7 @@ import { buildRoomInviteUrl } from '../lib/telegram.js';
 interface OnlineLobbyModalProps {
   open: boolean;
   playerName: string;
+  avatarUrl?: string | null;
   equippedPlayer: PlayerSkinId;
   activeWaitingRoom: TimberRoomRow | null;
   busy: boolean;
@@ -16,13 +17,13 @@ interface OnlineLobbyModalProps {
   onCreateRoom: (isPublic: boolean) => void;
   onJoinCode: (code: string) => void;
   onCancelWaiting: () => void;
-  onOpenHubProfile: () => void;
   onClose: () => void;
 }
 
 export function OnlineLobbyModal({
   open,
   playerName,
+  avatarUrl,
   equippedPlayer,
   activeWaitingRoom,
   busy,
@@ -31,7 +32,6 @@ export function OnlineLobbyModal({
   onCreateRoom,
   onJoinCode,
   onCancelWaiting,
-  onOpenHubProfile,
   onClose,
 }: OnlineLobbyModalProps) {
   const [joinInput, setJoinInput] = useState('');
@@ -53,7 +53,8 @@ export function OnlineLobbyModal({
     };
   }, [open, activeWaitingRoom]);
 
-  const myAvatar = getPlayerSkin(equippedPlayer).portraitUrl;
+  const fallbackAvatar = getPlayerSkin(equippedPlayer).portraitUrl;
+  const myAvatar = avatarUrl || fallbackAvatar;
 
   const handleCopyInvite = async (code: string) => {
     const url = buildRoomInviteUrl(code);
@@ -135,18 +136,19 @@ export function OnlineLobbyModal({
               ) : (
                 <>
                   <div className="profile-hero-card">
-                    <img src={myAvatar} alt={playerName} className="room-avatar pixel-img" />
+                    <img
+                      src={myAvatar}
+                      alt={playerName}
+                      className="room-avatar pixel-img"
+                      onError={(e) => {
+                        e.currentTarget.src = fallbackAvatar;
+                      }}
+                    />
                     <div className="room-info">
                       <div className="room-title">{playerName}</div>
-                      <div className="room-meta">Profil JorjiGame Hub</div>
+                      <div className="room-meta">Terhubung ke JorjiGame Hub</div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onOpenHubProfile}
-                      className="pixel-btn small btn-wood"
-                    >
-                      UBAH ↗
-                    </button>
+                    <span className="online-badge">SYNCED</span>
                   </div>
 
                   <button

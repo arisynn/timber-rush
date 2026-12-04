@@ -2,11 +2,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 
 interface GuideModalProps {
   open: boolean;
-  onOpenHubProfile: () => void;
   onClose: () => void;
 }
 
-export function GuideModal({ open, onOpenHubProfile, onClose }: GuideModalProps) {
+export function GuideModal({ open, onClose }: GuideModalProps) {
   return (
     <AnimatePresence>
       {open && (
@@ -64,16 +63,9 @@ export function GuideModal({ open, onOpenHubProfile, onClose }: GuideModalProps)
               <div className="guide-box">
                 <div className="pixel-label">PROFIL &amp; KOIN TERHUBUNG</div>
                 <p className="modal-sub" style={{ marginTop: 0 }}>
-                  Skor, XP, dan koinmu otomatis masuk ke <strong>JorjiGame Hub</strong> &amp; akun
-                  Telegram. Ubah nama atau lihat statistik lengkapmu langsung di Hub.
+                  Skor, XP, dan koinmu otomatis tersinkronisasi dengan <strong>JorjiGame Hub</strong>{' '}
+                  &amp; akun Telegram <code>@JorjiGameBot</code>.
                 </p>
-                <button
-                  type="button"
-                  onClick={onOpenHubProfile}
-                  className="pixel-btn btn-gold full-width"
-                >
-                  BUKA PROFIL JORJIGAME ↗
-                </button>
               </div>
             </div>
           </motion.div>

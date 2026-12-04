@@ -185,6 +185,7 @@ export function App() {
 
   const mySkinDef = getPlayerSkin(equippedPlayer);
   const myTreeDef = getTreeSkin(equippedTree);
+  const myAvatarUrl = tgBoot.user?.avatarUrl || profile?.avatar_url || mySkinDef.portraitUrl;
 
   // Boot Supabase profile & optional ?room=CODE invite
   useEffect(() => {
@@ -221,8 +222,13 @@ export function App() {
           setMyRole(role);
           setActiveRoom(room);
           setMode('online');
-          setScreen('playing');
-          setLobbyOpen(false);
+          if (room.status === 'waiting') {
+            setLobbyOpen(true);
+            setScreen('menu');
+          } else {
+            setLobbyOpen(false);
+            setScreen('playing');
+          }
         }
       } catch (err) {
         if (active && tgBoot.startRoomCode) {
@@ -662,8 +668,11 @@ export function App() {
   );
 
   useEffect(() => {
-    return bindTelegramBackButton(screen === 'menu', () => goToJorjiHub('arcade'));
-  }, [screen, goToJorjiHub]);
+    if (screen === 'playing') {
+      return bindTelegramBackButton(true, returnToMenu);
+    }
+    return bindTelegramBackButton(tgBoot.launchedFromHub, () => goToJorjiHub('arcade'));
+  }, [screen, tgBoot.launchedFromHub, returnToMenu, goToJorjiHub]);
 
   // Keyboard controls
   useEffect(() => {
@@ -790,8 +799,10 @@ export function App() {
       setMyRole(role);
       setActiveRoom(room);
       setMode('online');
-      setLobbyOpen(false);
-      setScreen('playing');
+      setLobbyOpen(room.status === 'waiting');
+      if (room.status !== 'waiting') {
+        setScreen('playing');
+      }
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Gagal masuk ke room.');
     } finally {
@@ -846,21 +857,32 @@ export function App() {
           >
             <div className="menu-topbar">
               <div className="hud-left-group">
+                {tgBoot.launchedFromHub && (
+                  <button
+                    type="button"
+                    className="hub-back-pixel-btn"
+                    title="Kembali ke JorjiGame Hub"
+                    onClick={() => goToJorjiHub('arcade')}
+                  >
+                    ◀ HUB
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="hub-back-pixel-btn"
-                  title="Kembali ke JorjiGame Hub"
-                  onClick={() => goToJorjiHub('arcade')}
+                  className={`hud-card ${tgBoot.launchedFromHub ? 'hud-card-btn' : ''}`}
+                  title={tgBoot.launchedFromHub ? 'Lihat Profil di JorjiGame Hub' : 'Terhubung ke JorjiGame Hub'}
+                  onClick={() => {
+                    if (tgBoot.launchedFromHub) goToJorjiHub('profile');
+                  }}
                 >
-                  ◀ HUB
-                </button>
-                <button
-                  type="button"
-                  className="hud-card hud-card-btn"
-                  title="Lihat Profil di JorjiGame Hub"
-                  onClick={() => goToJorjiHub('profile')}
-                >
-                  <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
+                  <img
+                    src={myAvatarUrl}
+                    alt={displayName}
+                    className="hud-avatar pixel-img"
+                    onError={(e) => {
+                      e.currentTarget.src = mySkinDef.portraitUrl;
+                    }}
+                  />
                   <div className="hud-player-text">
                     <div className="hud-name">{displayName}</div>
                     <div className="hud-sub">BEST {bestScore}</div>
@@ -1218,6 +1240,7 @@ export function App() {
       <OnlineLobbyModal
         open={lobbyOpen}
         playerName={displayName}
+        avatarUrl={myAvatarUrl}
         equippedPlayer={equippedPlayer}
         activeWaitingRoom={activeRoom?.status === 'waiting' ? activeRoom : null}
         busy={lobbyBusy}
@@ -1226,20 +1249,17 @@ export function App() {
         onCreateRoom={handleCreateRoom}
         onJoinCode={handleJoinCode}
         onCancelWaiting={returnToMenu}
-        onOpenHubProfile={() => goToJorjiHub('profile')}
         onClose={() => setLobbyOpen(false)}
       />
 
       <LeaderboardModal
         open={leaderboardOpen}
         myProfileId={profile?.id ?? null}
-        onOpenHubLeaderboard={() => goToJorjiHub('leaderboard')}
         onClose={() => setLeaderboardOpen(false)}
       />
 
       <GuideModal
         open={guideOpen}
-        onOpenHubProfile={() => goToJorjiHub('profile')}
         onClose={() => setGuideOpen(false)}
       />
     </div>
