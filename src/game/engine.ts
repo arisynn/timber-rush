@@ -178,7 +178,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       branch: snappedCurrentBranch ? 'none' : currentBottom.branch,
     };
     const nextSegments = [updatedBottom, ...workingSegments.slice(1)];
-    const chipPoints = chainsawOn ? 2 : 1;
+    const chipPoints = 1;
     const newScore = state.score + chipPoints;
 
     let nextFever = baseFeverCharge;
@@ -204,8 +204,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       }
     }
 
-    // Normal chip hits steady the timer; Chainsaw adds 0 base time.
-    const timerGain = chainsawOn ? 0 : Math.max(105, 225 - (state.level - 1) * 8);
+    // Pure Fever: identical normal timer refill (no extra bonus, no sudden drop)
+    const timerGain = Math.max(105, 225 - (state.level - 1) * 8);
     const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + timerGain);
 
     return {
@@ -217,7 +217,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         score: newScore,
         combo: newCombo,
         maxCombo: newMaxCombo,
-        coinsEarned: state.coinsEarned + (snappedCurrentBranch ? 1 : 0),
+        coinsEarned: state.coinsEarned,
         feverCharge: nextFever,
         feverRequiredCharge: nextReq,
         feverCooldownChops: nextCooldown,
@@ -233,7 +233,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       remainingHp,
       pointsEarned: chipPoints,
       timerBonusMs: timerGain,
-      collectedCoin: snappedCurrentBranch,
+      collectedCoin: false,
       collectedPowerup: null,
       shreddedBranch: snappedCurrentBranch,
       shreddedBranchSide: snappedCurrentBranch ? side : null,
@@ -309,7 +309,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     nextSegments = [newBottom, ...nextSegments.slice(1)];
   }
 
-  const baseLogPoints = levelPointValue(newLevel) + (chainsawOn ? 1 : 0);
+  // Pure Chainsaw Fever: NO extra score/coin bonuses — only fast 2x chop & branch immunity!
+  const baseLogPoints = levelPointValue(newLevel);
   const comboBonus = newCombo >= 15 ? 1 : 0;
   const toughScoreBonus = currentBottom.maxHp >= 2 ? Math.min(5, Math.ceil(currentBottom.maxHp / 2)) : 0;
   const powerScoreBonus =
@@ -320,17 +321,13 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         : collectedPowerup === 'bolt'
           ? 2
           : 0;
-  const snapScoreBonus = shreddedBranch ? 1 : 0;
-  const pointsEarned =
-    baseLogPoints + comboBonus + toughScoreBonus + powerScoreBonus + snapScoreBonus;
+  const pointsEarned = baseLogPoints + comboBonus + toughScoreBonus + powerScoreBonus;
   const newScore = state.score + pointsEarned;
 
   const toughCoins = currentBottom.maxHp >= 3 ? 1 : 0;
   const gemCoins = collectedPowerup === 'gem' ? 3 : 0;
-  const collectedCoin =
-    currentBottom.hasCoin || shreddedBranch || toughCoins > 0 || gemCoins > 0;
-  const coinDelta =
-    (currentBottom.hasCoin ? 1 : 0) + (shreddedBranch ? 1 : 0) + toughCoins + gemCoins;
+  const collectedCoin = currentBottom.hasCoin || toughCoins > 0 || gemCoins > 0;
+  const coinDelta = (currentBottom.hasCoin ? 1 : 0) + toughCoins + gemCoins;
 
   // Check 2: After trunk drops, does the new bottom segment hit the player?
   if (newBottom.branch === side && !chainsawNowActive) {
@@ -372,8 +369,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     };
   }
 
-  // ARCADE GOLD Timer gain calculation:
-  const baseTimerGain = chainsawOn ? 0 : Math.max(135, 355 - (newLevel - 1) * 15);
+  // Pure Fever: normal timer gain applies identically (no timer cheat, no sudden drop)
+  const baseTimerGain = Math.max(135, 355 - (newLevel - 1) * 15);
   const toughTimerBonus = currentBottom.maxHp >= 2 ? 150 + currentBottom.maxHp * 42 : 0;
   const clockBonus = collectedPowerup === 'clock' ? 850 : 0;
   const levelUpBonus = leveledUp ? 420 : 0;
@@ -440,10 +437,9 @@ export function tickGameTimer(state: GameState, deltaMs: number, nowMs: number):
     }
   }
 
-  // ARCADE GOLD smooth drain curve with real endgame urgency & gentle 35% Fever drain!
+  // Pure Fever: normal timer drain speed (no slowdown gimmick)
   const baseDrain = Math.min(3.15, 0.72 + (state.level - 1) * 0.135);
-  const effectiveDrain = chainsawOn ? baseDrain * 0.35 : baseDrain;
-  const nextTimerMs = Math.max(0, state.timerMs - deltaMs * effectiveDrain);
+  const nextTimerMs = Math.max(0, state.timerMs - deltaMs * baseDrain);
 
   if (nextTimerMs <= 0) {
     return {

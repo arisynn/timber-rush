@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getPlayerSkin, getTreeSkin, type PlayerSkinDef, type TreeSkinDef } from '../game/cosmetics.js';
 import { isChainsawActive, levelPointValue } from '../game/engine.js';
-import type { GameState, PlayerSkinId, PowerupType, RivalLiveState, Side, TreeSkinId, TrunkSegment } from '../game/types.js';
+import type { GameState, PlayerSkinId, PowerupType, Side, TreeSkinId, TrunkSegment } from '../game/types.js';
 
 interface FlyingLog {
   x: number;
@@ -84,7 +84,6 @@ interface TimberCanvasProps {
   playerSkinId: PlayerSkinId;
   treeSkinId: TreeSkinId;
   chopFx: ChopFxEvent | null;
-  rival: RivalLiveState | null;
   previewOnly?: boolean;
 }
 
@@ -646,14 +645,12 @@ export function TimberCanvas({
   playerSkinId,
   treeSkinId,
   chopFx,
-  rival,
   previewOnly = false,
 }: TimberCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(gameState);
   const playerSkinRef = useRef(playerSkinId);
   const treeSkinRef = useRef(treeSkinId);
-  const rivalRef = useRef(rival);
   const previewRef = useRef(previewOnly);
 
   const backdropCacheRef = useRef<Record<string, HTMLImageElement>>({});
@@ -672,7 +669,6 @@ export function TimberCanvas({
   stateRef.current = gameState;
   playerSkinRef.current = playerSkinId;
   treeSkinRef.current = treeSkinId;
-  rivalRef.current = rival;
   previewRef.current = previewOnly;
 
   useEffect(() => {
@@ -703,8 +699,8 @@ export function TimberCanvas({
 
     const now = performance.now();
     swingEndMsRef.current = now + 125;
-    shakeEndMsRef.current = now + (chopFx.hitBranch ? 260 : chopFx.shreddedBranch ? 140 : 75);
-    scorePopScaleRef.current = 1.32;
+    shakeEndMsRef.current = now + (chopFx.hitBranch ? 240 : 55);
+    scorePopScaleRef.current = 1.24;
 
     const throwDir = chopFx.side === 'left' ? 1 : -1;
 
@@ -769,7 +765,7 @@ export function TimberCanvas({
       });
     }
 
-    // CHAINSAW BRANCH SNAP EFFECT! Physically snap & launch the broken branch!
+    // Clean branch snap during Chainsaw Fever (physically launches branch, no visual clutter!)
     if (chopFx.shreddedBranch && chopFx.shreddedBranchSide) {
       const bSide = chopFx.shreddedBranchSide;
       const bDir = bSide === 'left' ? -1 : 1;
@@ -780,44 +776,25 @@ export function TimberCanvas({
         x: snapX,
         y: snapY,
         vx: bDir * (210 + Math.random() * 110),
-        vy: -260 - Math.random() * 80,
+        vy: -240 - Math.random() * 70,
         rot: 0,
-        vrot: bDir * (7.5 + Math.random() * 3),
+        vrot: bDir * (7.0 + Math.random() * 2.5),
         side: bSide,
-        life: 1.15,
+        life: 1.0,
       });
 
-      slashFlashesRef.current.push({
-        x: snapX,
-        y: snapY,
-        side: bSide,
-        life: 0.22,
-        maxLife: 0.22,
-      });
-
-      // Explosive leaf + wood splinter burst!
-      for (let i = 0; i < 24; i++) {
-        const col =
-          i % 3 === 0 ? tree.leafHighlight : i % 3 === 1 ? tree.leafMain : i % 2 === 0 ? '#fef08a' : tree.woodCore;
+      for (let i = 0; i < 8; i++) {
+        const col = i % 2 === 0 ? tree.leafMain : tree.woodCore;
         particlesRef.current.push({
-          x: snapX + bDir * (Math.random() * 44),
-          y: snapY + (Math.random() - 0.5) * 24,
-          vx: bDir * (90 + Math.random() * 240) + (Math.random() - 0.5) * 120,
-          vy: -160 - Math.random() * 260,
-          size: 5 + Math.floor(Math.random() * 5),
+          x: snapX + bDir * (Math.random() * 32),
+          y: snapY + (Math.random() - 0.5) * 18,
+          vx: bDir * (70 + Math.random() * 180),
+          vy: -130 - Math.random() * 180,
+          size: 4 + Math.floor(Math.random() * 4),
           color: col,
-          life: 0.78,
+          life: 0.6,
         });
       }
-
-      popupsRef.current.push({
-        x: snapX + bDir * 24,
-        y: snapY - 34,
-        text: 'BRANCH SNAP!',
-        color: '#38bdf8',
-        scale: 1.25,
-        life: 0.85,
-      });
     }
 
     // Standard wood chips on chop
@@ -876,16 +853,6 @@ export function TimberCanvas({
         life: 1.35,
       });
     }
-    if (chopFx.triggeredChainsaw) {
-      popupsRef.current.push({
-        x: cx,
-        y: groundY - segH * 2.3,
-        text: 'CHAINSAW FEVER!',
-        color: '#38bdf8',
-        scale: 1.35,
-        life: 1.15,
-      });
-    }
   }, [chopFx]);
 
   // 60fps RAF loop
@@ -921,9 +888,9 @@ export function TimberCanvas({
       const playerSkin = getPlayerSkin(playerSkinRef.current);
       const chainsawOn = !previewRef.current && isChainsawActive(state, Date.now());
 
-      // Dynamic screen shake
+      // Subtle screen shake (no Chainsaw jitter!)
       if (now < shakeEndMsRef.current) {
-        const amp = state.gameOver ? 6 : chainsawOn ? 3.8 : 2.2;
+        const amp = state.gameOver ? 5 : 1.6;
         ctx.translate((Math.random() - 0.5) * amp * 2, (Math.random() - 0.5) * amp * 2);
       }
 
@@ -1136,21 +1103,6 @@ export function TimberCanvas({
         1,
       );
 
-      // Chainsaw starburst sparks on trunk cut point
-      if (chainsawOn && !state.gameOver) {
-        const sparkX = state.playerSide === 'left' ? trunkX + 5 : trunkX + segW - 5;
-        const sparkY = groundY - 28;
-        for (let i = 0; i < 6; i++) {
-          ctx.fillStyle = i % 2 === 0 ? '#fef08a' : '#38bdf8';
-          ctx.fillRect(
-            sparkX + (Math.random() - 0.5) * 34,
-            sparkY + (Math.random() - 0.5) * 28,
-            4,
-            4,
-          );
-        }
-      }
-
       // 6. Wood Splinter & Leaf Particles
       particlesRef.current = particlesRef.current.filter((p) => {
         p.x += p.vx * dt;
@@ -1171,34 +1123,24 @@ export function TimberCanvas({
         ctx.scale(scorePopScaleRef.current, scorePopScaleRef.current);
         ctx.textAlign = 'center';
         ctx.font = 'bold 40px "Press Start 2P", monospace';
-        // Crisp 16-bit drop shadow + clean 3px outline (never muddies digit interior!)
+        // Crisp 16-bit drop shadow + clean 3px outline
         ctx.fillStyle = '#0f172a';
         ctx.fillText(String(state.score), 4, 4);
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#0f172a';
         ctx.strokeText(String(state.score), 0, 0);
-        ctx.fillStyle = chainsawOn ? '#38bdf8' : '#ffffff';
+        ctx.fillStyle = '#ffffff';
         ctx.fillText(String(state.score), 0, 0);
         ctx.restore();
 
-        if (!state.gameOver) {
-          ctx.textAlign = 'center';
-          ctx.font = 'bold 10px "Press Start 2P", monospace';
-          const rateText = `LV.${state.level} · +${levelPointValue(state.level)} PTS`;
-          ctx.fillStyle = '#0f172a';
-          ctx.fillText(rateText, w * 0.5 + 2, scoreY + 20);
-          ctx.fillStyle = '#a7f3d0';
-          ctx.fillText(rateText, w * 0.5, scoreY + 18);
-        }
-
-        if (state.combo >= 3 && !state.gameOver) {
+        if (state.combo >= 4 && !state.gameOver) {
           ctx.textAlign = 'center';
           ctx.font = 'bold 11px "Press Start 2P", monospace';
           ctx.fillStyle = '#0f172a';
           const comboText = `${state.combo}x COMBO`;
-          ctx.fillText(comboText, w * 0.5 + 2, scoreY + 40);
-          ctx.fillStyle = chainsawOn ? '#38bdf8' : '#fde047';
-          ctx.fillText(comboText, w * 0.5, scoreY + 38);
+          ctx.fillText(comboText, w * 0.5 + 2, scoreY + 26);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText(comboText, w * 0.5, scoreY + 24);
         }
 
         popupsRef.current = popupsRef.current.filter((pop) => {
@@ -1217,65 +1159,6 @@ export function TimberCanvas({
           ctx.restore();
           return true;
         });
-
-        // 8. Online 1v1 Live Rival Mini-Lane (top-right PiP card)
-        const rv = rivalRef.current;
-        if (rv) {
-          const cardW = 94;
-          const cardH = 128;
-          const cardX = w - cardW - 10;
-          const cardY = 124;
-          const rvTree = getTreeSkin(rv.treeSkin);
-          const rvSkin = getPlayerSkin(rv.playerSkin);
-
-          ctx.fillStyle = '#1b1410';
-          ctx.fillRect(cardX - 3, cardY - 3, cardW + 6, cardH + 6);
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(cardX - 1, cardY - 1, cardW + 2, cardH + 2);
-
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(cardX + 2, cardY + 18, cardW - 4, cardH - 20);
-          ctx.clip();
-
-          const rvBg = backdropCacheRef.current[rvTree.id];
-          if (rvBg && rvBg.complete && rvBg.naturalWidth > 0) {
-            ctx.drawImage(rvBg, cardX + 2, cardY + 18, cardW - 4, cardH - 20);
-          } else {
-            ctx.fillStyle = '#38bdf8';
-            ctx.fillRect(cardX + 2, cardY + 18, cardW - 4, cardH - 20);
-          }
-
-          const rvGround = cardY + cardH - 14;
-          ctx.fillStyle = rvTree.groundTop;
-          ctx.fillRect(cardX + 2, rvGround, cardW - 4, 14);
-          ctx.fillStyle = rvTree.barkBase;
-          ctx.fillRect(cardX + cardW * 0.5 - 10, cardY + 20, 20, rvGround - (cardY + 20));
-          ctx.fillStyle = rvTree.barkDark;
-          ctx.fillRect(cardX + cardW * 0.5 + 5, cardY + 20, 5, rvGround - (cardY + 20));
-
-          const rvPlayerX = rv.side === 'left' ? cardX + cardW * 0.5 - 22 : cardX + cardW * 0.5 + 22;
-          drawLumberjack(
-            ctx,
-            rvPlayerX,
-            rvGround,
-            rv.side,
-            rvSkin,
-            now - rv.lastChopAt < 120 ? 0.65 : 0,
-            rv.isChainsaw,
-            !rv.alive,
-            now,
-            0.42,
-          );
-          ctx.restore();
-
-          ctx.fillStyle = rv.alive ? '#451a03' : '#7f1d1d';
-          ctx.fillRect(cardX + 2, cardY + 2, cardW - 4, 16);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 8px "Press Start 2P", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(rv.alive ? `RIVAL ${rv.score}` : `KO ${rv.score}`, cardX + cardW * 0.5, cardY + 13);
-        }
       }
 
       ctx.restore();

@@ -182,6 +182,8 @@ export function App() {
   } | null>(null);
   const lastBroadcastAtRef = useRef(0);
   const recordedRunKeyRef = useRef<string | null>(null);
+  const activeMatchSeedRef = useRef<number | null>(null);
+  const matchResetAtRef = useRef<number>(0);
 
   const coins = profile ? profile.coins : localSave.coins;
   const bestScore = profile ? profile.best_score : localSave.bestScore;
@@ -270,6 +272,15 @@ export function App() {
 
     const applyRoomSnapshot = (updated: TimberRoomRow) => {
       if (!active) return;
+      const isNewRound =
+        activeMatchSeedRef.current !== null && updated.seed !== activeMatchSeedRef.current;
+      if (activeMatchSeedRef.current === null || isNewRound || updated.status === 'countdown') {
+        if (isNewRound || updated.status === 'countdown') {
+          matchResetAtRef.current = Date.now();
+        }
+        activeMatchSeedRef.current = updated.seed;
+      }
+
       setActiveRoom(updated);
       if (updated.status === 'countdown' || updated.status === 'playing') {
         setLobbyOpen(false);
@@ -288,17 +299,18 @@ export function App() {
       if (oppName) {
         const dbOppScore = myRole === 'host' ? updated.guest_score : updated.host_score;
         const dbOppAlive = myRole === 'host' ? updated.guest_alive : updated.host_alive;
+        const resetRival = isNewRound || updated.status === 'countdown';
         setRivalLive((prev) => ({
           name: oppName,
           playerSkin:
             (myRole === 'host' ? updated.guest_player_skin : updated.host_player_skin) || 'classic',
           treeSkin:
             (myRole === 'host' ? updated.guest_tree_skin : updated.host_tree_skin) || 'pine',
-          score: Math.max(prev?.score ?? 0, dbOppScore),
-          side: prev?.side ?? 'left',
-          isChainsaw: prev?.isChainsaw ?? false,
-          alive: dbOppAlive && (prev?.alive ?? true),
-          lastChopAt: prev?.lastChopAt ?? 0,
+          score: resetRival ? dbOppScore : Math.max(prev?.score ?? 0, dbOppScore),
+          side: resetRival ? 'left' : prev?.side ?? 'left',
+          isChainsaw: resetRival ? false : prev?.isChainsaw ?? false,
+          alive: resetRival ? dbOppAlive : dbOppAlive && (prev?.alive ?? true),
+          lastChopAt: resetRival ? 0 : prev?.lastChopAt ?? 0,
         }));
       }
     };
@@ -309,6 +321,9 @@ export function App() {
       roomCode: activeRoom.code,
       userId,
       onRivalFrame: (rv) => {
+        if (Date.now() - matchResetAtRef.current < 800 && (!rv.alive || rv.score > 20)) {
+          return;
+        }
         setRivalLive((prev) => ({
           ...rv,
           alive: prev ? prev.alive && rv.alive : rv.alive,
@@ -924,6 +939,11 @@ export function App() {
     if (!activeRoom) return;
     try {
       const updated = await requestOnlineRematch(activeRoom.id);
+      activeMatchSeedRef.current = updated.seed;
+      matchResetAtRef.current = Date.now();
+      setRivalLive((prev) =>
+        prev ? { ...prev, score: 0, alive: true, isChainsaw: false, lastChopAt: 0 } : prev,
+      );
       setActiveRoom(updated);
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Gagal rematch.');
@@ -972,7 +992,6 @@ export function App() {
         playerSkinId={equippedPlayer}
         treeSkinId={equippedTree}
         chopFx={chopFx}
-        rival={screen === 'playing' && mode === 'online' ? rivalLive : null}
         previewOnly={screen === 'menu'}
       />
 
@@ -1179,10 +1198,15 @@ export function App() {
               </div>
 
               {mode === 'online' && activeRoom && (
-                <div className="live-pill">
-                  1v1
-                  <br />
-                  LIVE
+                <div className={`live-pill ${rivalLive && !rivalLive.alive ? 'ko' : ''}`}>
+                  <span>
+                    {rivalLive
+                      ? rivalLive.alive
+                        ? `VS ${rivalLive.score}`
+                        : `KO ${rivalLive.score}`
+                      : '1v1 LIVE'}
+                  </span>
+                  {rivalLive?.name && <span className="live-pill-sub">{rivalLive.name}</span>}
                 </div>
               )}
 

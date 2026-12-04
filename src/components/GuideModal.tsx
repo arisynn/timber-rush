@@ -54,9 +54,10 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
                     memberi <strong>bonus timer besar</strong> &amp; poin ekstra!
                   </li>
                   <li>
-                    <strong>Chainsaw Fever &amp; Item:</strong> Fever bisa aktif berkali-kali dengan{' '}
-                    <em>Safe Exit</em> anti-jebakan saat selesai. Tangkap <em>Chrono (+Waktu)</em>,{' '}
-                    <em>Bolt (+25 Fever)</em>, dan <em>Gem (+3 Koin)</em>!
+                    <strong>Chainsaw Fever &amp; Item:</strong> Saat Fever aktif, kapak berubah jadi
+                    chainsaw — <strong>nebang 2× lebih cepat</strong> (langsung belah kayu ×2) &amp;{' '}
+                    <strong>kebal dari dahan</strong> dengan <em>Safe Exit</em>! Tangkap <em>Chrono</em>,{' '}
+                    <em>Bolt</em>, dan <em>Gem</em> untuk bonus ekstra.
                   </li>
                 </ul>
               </div>

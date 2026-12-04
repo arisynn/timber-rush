@@ -197,26 +197,30 @@ test('stepping onto a branch without Chainsaw causes KO', () => {
   assert.equal(outcome.state.deathReason, 'branch');
 });
 
-test('Chainsaw Fever snaps branches cleanly AND slows timer drain gently without crashing', () => {
+test('Pure Chainsaw Fever only grants fast 2x chop (slices x2 in 1 hit) and branch immunity without extra score/timer gimmicks', () => {
   const base = createInitialGameState(777);
-  base.segments[0] = { id: 0, branch: 'right', hasCoin: false, barkSeed: 1, hp: 1, maxHp: 1, powerup: null };
+  base.segments[0] = { id: 0, branch: 'right', hasCoin: false, barkSeed: 1, hp: 2, maxHp: 2, powerup: null };
   base.segments[1] = { id: 1, branch: 'none', hasCoin: false, barkSeed: 2, hp: 1, maxHp: 1, powerup: null };
   base.timerMs = 2500;
   base.chainsawUntilMs = 10_000 + CHAINSAW_DURATION_MS;
 
   assert.equal(isChainsawActive(base, 11_000), true);
+  // Cuts x2 tough trunk in 1 single chop AND survives branch on right side!
   const outcome = applyChop(base, 'right', 11_000);
   assert.equal(outcome.hitBranch, false);
+  assert.equal(outcome.segmentBroken, true);
+  assert.equal(outcome.remainingHp, 0);
   assert.equal(outcome.shreddedBranch, true);
-  assert.equal(outcome.shreddedBranchSide, 'right');
   assert.equal(outcome.state.gameOver, false);
-  assert.equal(outcome.state.timerMs, 2500);
+  // No extra Fever score/coin inflation: same base Lv.1 (1) + tough ceil(2/2) (1) = 2 pts, 0 coins!
+  assert.equal(outcome.pointsEarned, 2);
+  assert.equal(outcome.state.coinsEarned, 0);
 
+  // Normal timer drain applies identically during Fever (no timer slow-mo gimmick)
   const normalState = { ...outcome.state, chainsawUntilMs: 0 };
   const afterFeverTick = tickGameTimer(outcome.state, 500, 11_500);
   const afterNormalTick = tickGameTimer(normalState, 500, 11_500);
-  assert.ok(afterFeverTick.timerMs < 2500);
-  assert.ok(afterFeverTick.timerMs > afterNormalTick.timerMs);
+  assert.equal(afterFeverTick.timerMs, afterNormalTick.timerMs);
 });
 
 test('timer triggers timeout KO at 0', () => {
