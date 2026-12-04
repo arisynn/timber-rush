@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LeaderboardModal } from './components/LeaderboardModal.tsx';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal.tsx';
+import { ProfileModal } from './components/ProfileModal.tsx';
 import { ShopModal } from './components/ShopModal.tsx';
 import { type ChopFxEvent, TimberCanvas } from './components/TimberCanvas.tsx';
 import { getPlayerSkin, getTreeSkin } from './game/cosmetics.js';
@@ -140,6 +141,8 @@ export function App() {
   const [shopInitialTab, setShopInitialTab] = useState<'player' | 'tree'>('player');
   const [lobbyOpen, setLobbyOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Cosmetics shop feedback
   const [shopBusyId, setShopBusyId] = useState<string | null>(null);
@@ -660,6 +663,24 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [screen, handleChop, mode, startSoloGame]);
 
+  const handleSaveDisplayName = async (newName: string) => {
+    const clean = newName.trim().slice(0, 24) || 'Lumberjack';
+    setDisplayName(clean);
+    if (!isSupabaseConfigured) return;
+    setSavingProfile(true);
+    try {
+      const synced = await syncTimberProfile({
+        displayName: clean,
+        telegramId: tgBoot.user?.telegramId ?? null,
+        username: tgBoot.user?.username ?? null,
+        avatarUrl: tgBoot.user?.avatarUrl ?? null,
+      });
+      if (synced) setProfile(synced);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleUnlockOrEquip = async (kind: 'player' | 'tree', skinId: string, isUnlocked: boolean) => {
     setShopError(null);
     setShopBusyId(`${kind}:${skinId}`);
@@ -888,12 +909,9 @@ export function App() {
                   whileTap={{ scale: 0.96, y: 2 }}
                   type="button"
                   className="pixel-btn btn-wood"
-                  onClick={() => {
-                    setShopInitialTab('player');
-                    setShopOpen(true);
-                  }}
+                  onClick={() => setProfileOpen(true)}
                 >
-                  SKINS &amp; TREES
+                  PROFIL &amp; INFO
                 </motion.button>
                 <motion.button
                   whileTap={{ scale: 0.96, y: 2 }}
@@ -920,7 +938,7 @@ export function App() {
                     className="equipped-mini-img pixel-img"
                   />
                   <div className="equipped-pill-text">
-                    <span className="equipped-kicker">PENEBANG</span>
+                    <span className="equipped-kicker">PENEBANG ▸</span>
                     <span className="equipped-val">{mySkinDef.name}</span>
                   </div>
                 </button>
@@ -939,7 +957,7 @@ export function App() {
                     className="equipped-mini-img pixel-img"
                   />
                   <div className="equipped-pill-text">
-                    <span className="equipped-kicker">POHON</span>
+                    <span className="equipped-kicker">POHON ▸</span>
                     <span className="equipped-val">{myTreeDef.name}</span>
                   </div>
                 </button>
@@ -1192,6 +1210,23 @@ export function App() {
         open={leaderboardOpen}
         myProfileId={profile?.id ?? null}
         onClose={() => setLeaderboardOpen(false)}
+      />
+
+      <ProfileModal
+        open={profileOpen}
+        displayName={displayName}
+        bestScore={bestScore}
+        coins={coins}
+        xp={profile?.xp ?? 0}
+        wins={profile?.wins ?? 0}
+        losses={profile?.losses ?? 0}
+        equippedPlayer={equippedPlayer}
+        equippedTree={equippedTree}
+        unlockedPlayerCount={unlockedPlayers.length}
+        unlockedTreeCount={unlockedTrees.length}
+        saving={savingProfile}
+        onSaveName={handleSaveDisplayName}
+        onClose={() => setProfileOpen(false)}
       />
     </div>
   );
