@@ -65,6 +65,7 @@ export interface PlayerIdentity {
   telegramId?: number | null;
   username?: string | null;
   avatarUrl?: string | null;
+  hubKey?: string | null;
 }
 
 export async function ensureSignedIn(): Promise<string> {
@@ -101,6 +102,7 @@ export async function syncTimberProfile(identity: PlayerIdentity): Promise<Timbe
     p_telegram_id: identity.telegramId ?? null,
     p_username: identity.username ?? null,
     p_avatar_url: identity.avatarUrl ?? null,
+    p_hub_key: identity.hubKey ?? null,
   });
   if (error || !data) return null;
   return data as TimberProfileRow;
@@ -130,6 +132,7 @@ export async function recordTimberRun(params: {
     p_telegram_id: params.identity.telegramId ?? null,
     p_username: params.identity.username ?? null,
     p_avatar_url: params.identity.avatarUrl ?? null,
+    p_hub_key: params.identity.hubKey ?? null,
   });
 
   if (error || !data) return { xpDelta: 0, coinsAdded: 0, profile: null };

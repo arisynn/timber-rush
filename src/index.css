@@ -245,6 +245,16 @@ body,
   padding: 3px 8px 3px 4px;
 }
 
+.hud-card-btn {
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+
+.hud-card-btn:active {
+  transform: translateY(1px);
+}
+
 .hud-avatar {
   width: 28px;
   height: 28px;

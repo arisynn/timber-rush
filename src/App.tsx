@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GuideModal } from './components/GuideModal.tsx';
 import { LeaderboardModal } from './components/LeaderboardModal.tsx';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal.tsx';
-import { ProfileModal } from './components/ProfileModal.tsx';
 import { ShopModal } from './components/ShopModal.tsx';
 import { type ChopFxEvent, TimberCanvas } from './components/TimberCanvas.tsx';
 import { getPlayerSkin, getTreeSkin } from './game/cosmetics.js';
@@ -39,7 +39,6 @@ import {
   bindTelegramBackButton,
   initTelegramApp,
   navigateToJorjiHub,
-  notifyHubProfileUpdated,
   telegramHaptic,
 } from './lib/telegram.ts';
 
@@ -147,8 +146,7 @@ export function App() {
   const [shopInitialTab, setShopInitialTab] = useState<'player' | 'tree'>('player');
   const [lobbyOpen, setLobbyOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   // Cosmetics shop feedback
   const [shopBusyId, setShopBusyId] = useState<string | null>(null);
@@ -204,6 +202,7 @@ export function App() {
           telegramId: tgBoot.user?.telegramId ?? null,
           username: tgBoot.user?.username ?? null,
           avatarUrl: tgBoot.user?.avatarUrl ?? null,
+          hubKey: tgBoot.hubKey,
         });
         if (active && synced) {
           setProfile(synced);
@@ -425,11 +424,11 @@ export function App() {
           telegramId: tgBoot.user?.telegramId ?? null,
           username: tgBoot.user?.username ?? null,
           avatarUrl: tgBoot.user?.avatarUrl ?? null,
+          hubKey: tgBoot.hubKey,
         },
       }).then((res) => {
         if (res.profile) setProfile(res.profile);
         setLastReward({ xp: res.xpDelta, coins: res.coinsAdded });
-        notifyHubProfileUpdated();
       });
     } else if (mode === 'online' && activeRoom && myRole) {
       duelBroadcastRef.current?.sendFrame({
@@ -516,6 +515,7 @@ export function App() {
         telegramId: tgBoot.user?.telegramId ?? null,
         username: tgBoot.user?.username ?? null,
         avatarUrl: tgBoot.user?.avatarUrl ?? null,
+        hubKey: tgBoot.hubKey,
       },
     }).then((res) => {
       if (res.profile) setProfile(res.profile);
@@ -646,18 +646,23 @@ export function App() {
     setGameState(preview);
   }, [activeRoom]);
 
-  const goToJorjiHub = useCallback(() => {
-    navigateToJorjiHub({
-      hubUrl: tgBoot.hubReturnUrl,
-      displayName,
-      telegramId: tgBoot.user?.telegramId ?? profile?.telegram_id ?? null,
-      username: tgBoot.user?.username ?? profile?.username ?? null,
-      avatarUrl: tgBoot.user?.avatarUrl ?? profile?.avatar_url ?? null,
-    });
-  }, [tgBoot, displayName, profile]);
+  const goToJorjiHub = useCallback(
+    (tab: 'arcade' | 'leaderboard' | 'profile' = 'arcade') => {
+      navigateToJorjiHub({
+        hubUrl: tgBoot.hubReturnUrl,
+        tab,
+        displayName,
+        telegramId: tgBoot.user?.telegramId ?? profile?.telegram_id ?? null,
+        username: tgBoot.user?.username ?? profile?.username ?? null,
+        avatarUrl: tgBoot.user?.avatarUrl ?? profile?.avatar_url ?? null,
+        hubKey: tgBoot.hubKey,
+      });
+    },
+    [tgBoot, displayName, profile],
+  );
 
   useEffect(() => {
-    return bindTelegramBackButton(screen === 'menu', goToJorjiHub);
+    return bindTelegramBackButton(screen === 'menu', () => goToJorjiHub('arcade'));
   }, [screen, goToJorjiHub]);
 
   // Keyboard controls
@@ -683,24 +688,6 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [screen, handleChop, mode, startSoloGame]);
-
-  const handleSaveDisplayName = async (newName: string) => {
-    const clean = newName.trim().slice(0, 24) || 'Lumberjack';
-    setDisplayName(clean);
-    if (!isSupabaseConfigured) return;
-    setSavingProfile(true);
-    try {
-      const synced = await syncTimberProfile({
-        displayName: clean,
-        telegramId: tgBoot.user?.telegramId ?? null,
-        username: tgBoot.user?.username ?? null,
-        avatarUrl: tgBoot.user?.avatarUrl ?? null,
-      });
-      if (synced) setProfile(synced);
-    } finally {
-      setSavingProfile(false);
-    }
-  };
 
   const handleUnlockOrEquip = async (kind: 'player' | 'tree', skinId: string, isUnlocked: boolean) => {
     setShopError(null);
@@ -732,7 +719,6 @@ export function App() {
         ? await equipCosmetic(kind, skinId)
         : await unlockCosmetic(kind, skinId);
       setProfile(updated);
-      notifyHubProfileUpdated();
       sfx.playCoin();
     } catch (err) {
       setShopError(err instanceof Error ? err.message : 'Gagal memproses skin.');
@@ -864,17 +850,22 @@ export function App() {
                   type="button"
                   className="hub-back-pixel-btn"
                   title="Kembali ke JorjiGame Hub"
-                  onClick={goToJorjiHub}
+                  onClick={() => goToJorjiHub('arcade')}
                 >
                   ◀ HUB
                 </button>
-                <div className="hud-card">
+                <button
+                  type="button"
+                  className="hud-card hud-card-btn"
+                  title="Lihat Profil di JorjiGame Hub"
+                  onClick={() => goToJorjiHub('profile')}
+                >
                   <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
                   <div className="hud-player-text">
                     <div className="hud-name">{displayName}</div>
                     <div className="hud-sub">BEST {bestScore}</div>
                   </div>
-                </div>
+                </button>
               </div>
 
               <div className="hud-right-group">
@@ -941,9 +932,9 @@ export function App() {
                   whileTap={{ scale: 0.96, y: 2 }}
                   type="button"
                   className="pixel-btn btn-wood"
-                  onClick={() => setProfileOpen(true)}
+                  onClick={() => setGuideOpen(true)}
                 >
-                  PROFIL &amp; INFO
+                  CARA MAIN
                 </motion.button>
                 <motion.button
                   whileTap={{ scale: 0.96, y: 2 }}
@@ -1227,7 +1218,7 @@ export function App() {
       <OnlineLobbyModal
         open={lobbyOpen}
         playerName={displayName}
-        onChangeName={(v) => setDisplayName(v)}
+        equippedPlayer={equippedPlayer}
         activeWaitingRoom={activeRoom?.status === 'waiting' ? activeRoom : null}
         busy={lobbyBusy}
         errorMsg={lobbyError}
@@ -1235,30 +1226,21 @@ export function App() {
         onCreateRoom={handleCreateRoom}
         onJoinCode={handleJoinCode}
         onCancelWaiting={returnToMenu}
+        onOpenHubProfile={() => goToJorjiHub('profile')}
         onClose={() => setLobbyOpen(false)}
       />
 
       <LeaderboardModal
         open={leaderboardOpen}
         myProfileId={profile?.id ?? null}
+        onOpenHubLeaderboard={() => goToJorjiHub('leaderboard')}
         onClose={() => setLeaderboardOpen(false)}
       />
 
-      <ProfileModal
-        open={profileOpen}
-        displayName={displayName}
-        bestScore={bestScore}
-        coins={coins}
-        xp={profile?.xp ?? 0}
-        wins={profile?.wins ?? 0}
-        losses={profile?.losses ?? 0}
-        equippedPlayer={equippedPlayer}
-        equippedTree={equippedTree}
-        unlockedPlayerCount={unlockedPlayers.length}
-        unlockedTreeCount={unlockedTrees.length}
-        saving={savingProfile}
-        onSaveName={handleSaveDisplayName}
-        onClose={() => setProfileOpen(false)}
+      <GuideModal
+        open={guideOpen}
+        onOpenHubProfile={() => goToJorjiHub('profile')}
+        onClose={() => setGuideOpen(false)}
       />
     </div>
   );

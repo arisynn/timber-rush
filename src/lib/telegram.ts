@@ -1,5 +1,5 @@
 export interface TelegramUserProfile {
-  telegramId: number;
+  telegramId: number | null;
   displayName: string;
   username: string | null;
   avatarUrl: string | null;
@@ -8,6 +8,7 @@ export interface TelegramUserProfile {
 export interface TelegramBootInfo {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
+  hubKey: string | null;
   startRoomCode: string | null;
   hubReturnUrl: string;
 }
@@ -53,6 +54,7 @@ declare global {
 const DEFAULT_HUB_URL = 'https://jorji-game.vercel.app';
 const HUB_SESSION_USER_KEY = 'jorji_eco_user_v1';
 const HUB_SESSION_URL_KEY = 'jorji_eco_hub_url_v1';
+const HUB_SESSION_KEY_KEY = 'jorji_eco_hub_key_v1';
 
 function getWebApp(): TelegramWebAppInstance | null {
   if (typeof window === 'undefined') return null;
@@ -92,6 +94,17 @@ export function initTelegramApp(): TelegramBootInfo {
     } catch {}
   }
 
+  let hubKey = params.get('hub_key')?.trim() || null;
+  if (hubKey) {
+    try {
+      sessionStorage.setItem(HUB_SESSION_KEY_KEY, hubKey);
+    } catch {}
+  } else {
+    try {
+      hubKey = sessionStorage.getItem(HUB_SESSION_KEY_KEY);
+    } catch {}
+  }
+
   if (tg) {
     try {
       tg.ready?.();
@@ -119,15 +132,15 @@ export function initTelegramApp(): TelegramBootInfo {
     if (fromStart) startRoomCode = fromStart;
   }
 
-  // Accept forwarded JorjiGame ecosystem identity or restore from sessionStorage
+  // Accept forwarded JorjiGame ecosystem identity (with or without Telegram ID)
   if (!user) {
     const hubTgIdRaw = params.get('hub_tg_id');
     const hubName = params.get('hub_name')?.trim();
     const parsedTgId = hubTgIdRaw && /^\d+$/.test(hubTgIdRaw) ? Number(hubTgIdRaw) : null;
-    if (parsedTgId) {
+    if (parsedTgId || hubName || hubKey) {
       user = {
         telegramId: parsedTgId,
-        displayName: (hubName || params.get('hub_user') || `TG-${parsedTgId}`).slice(0, 24),
+        displayName: (hubName || params.get('hub_user') || (parsedTgId ? `TG-${parsedTgId}` : 'Player')).slice(0, 24),
         username: params.get('hub_user') || null,
         avatarUrl: params.get('hub_avatar') || null,
       };
@@ -145,6 +158,7 @@ export function initTelegramApp(): TelegramBootInfo {
   return {
     isTelegram: Boolean(tg),
     user,
+    hubKey,
     startRoomCode,
     hubReturnUrl,
   };
@@ -171,21 +185,21 @@ export function bindTelegramBackButton(visible: boolean, onBack: () => void): ()
 
 export function navigateToJorjiHub(params: {
   hubUrl?: string;
-  displayName: string;
+  tab?: 'arcade' | 'leaderboard' | 'profile';
+  displayName?: string | null;
   telegramId?: number | null;
   username?: string | null;
   avatarUrl?: string | null;
+  hubKey?: string | null;
 }): void {
   const target = new URL(params.hubUrl || DEFAULT_HUB_URL);
+  if (params.tab && params.tab !== 'arcade') target.searchParams.set('tab', params.tab);
+  if (params.hubKey) target.searchParams.set('hub_key', params.hubKey);
   if (params.telegramId) target.searchParams.set('hub_tg_id', String(params.telegramId));
   if (params.displayName) target.searchParams.set('hub_name', params.displayName);
   if (params.username) target.searchParams.set('hub_user', params.username);
   if (params.avatarUrl) target.searchParams.set('hub_avatar', params.avatarUrl);
   window.location.assign(target.toString());
-}
-
-export function notifyHubProfileUpdated(): void {
-  // No-op in direct navigation mode; Supabase triggers sync profile automatically.
 }
 
 export function telegramHaptic(kind: 'light' | 'medium' | 'success' | 'error'): void {

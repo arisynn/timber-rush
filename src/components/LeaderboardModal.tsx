@@ -6,10 +6,16 @@ import { fetchTimberLeaderboard, isSupabaseConfigured, type TimberProfileRow } f
 interface LeaderboardModalProps {
   open: boolean;
   myProfileId: number | null;
+  onOpenHubLeaderboard: () => void;
   onClose: () => void;
 }
 
-export function LeaderboardModal({ open, myProfileId, onClose }: LeaderboardModalProps) {
+export function LeaderboardModal({
+  open,
+  myProfileId,
+  onOpenHubLeaderboard,
+  onClose,
+}: LeaderboardModalProps) {
   const [rows, setRows] = useState<TimberProfileRow[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -46,7 +52,13 @@ export function LeaderboardModal({ open, myProfileId, onClose }: LeaderboardModa
             <p className="modal-sub">Peringkat High Score &amp; Kemenangan Duel Online</p>
           </div>
           <div className="modal-header-actions">
-            <span className="online-badge">GLOBAL</span>
+            <button
+              type="button"
+              className="pixel-btn small btn-gold"
+              onClick={onOpenHubLeaderboard}
+            >
+              HUB RANK ↗
+            </button>
             <button
               type="button"
               className="modal-close-btn"
