@@ -1,6 +1,7 @@
 export type Side = 'left' | 'right';
 export type BranchSide = Side | 'none';
 export type GameMode = 'solo' | 'online';
+export type PowerupType = 'clock' | 'bolt' | 'gem' | null;
 
 export type PlayerSkinId = 'classic' | 'abe' | 'ronin' | 'cyber' | 'viking' | 'king';
 export type TreeSkinId = 'pine' | 'sakura' | 'palm' | 'bamboo' | 'birch' | 'redwood';
@@ -12,6 +13,7 @@ export interface TrunkSegment {
   barkSeed: number;
   hp: number;
   maxHp: number;
+  powerup?: PowerupType;
 }
 
 export interface GameState {
@@ -33,6 +35,7 @@ export interface GameState {
   gameOver: boolean;
   deathReason: 'branch' | 'timeout' | null;
   totalChops: number;
+  segmentsBroken?: number;
   chainsawActivations: number;
 }
 
@@ -41,7 +44,10 @@ export interface ChopOutcome {
   choppedSegment: TrunkSegment;
   segmentBroken: boolean;
   remainingHp: number;
+  pointsEarned: number;
+  timerBonusMs: number;
   collectedCoin: boolean;
+  collectedPowerup: PowerupType;
   shreddedBranch: boolean;
   shreddedBranchSide: Side | null;
   triggeredChainsaw: boolean;

@@ -46,16 +46,17 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
                 <div className="pixel-label">MEKANIK TIMBER RUSH</div>
                 <ul className="guide-list">
                   <li>
-                    <strong>Tebang Kiri / Kanan:</strong> Tap sisi layar (atau <code>A/D</code>,{' '}
-                    <code>←/→</code>) &amp; hindari dahan yang turun.
+                    <strong>Poin &amp; Level:</strong> Lv.1 = <code>+10 pts</code>/kayu, naik ke Lv.2 jadi{' '}
+                    <code>+11 pts</code>, Lv.3 jadi <code>+12 pts</code>, dst. Naik level memberi gelombang aman + bonus timer!
                   </li>
                   <li>
-                    <strong>Kayu Keras (×2–×10):</strong> Di skor tinggi muncul batang bercincin
-                    yang harus dipukul berkali-kali sampai retak &amp; pecah!
+                    <strong>Kayu Retak (×2–×10):</strong> Retakkan batang berlapis besi — memecahkannya
+                    memberi <strong>bonus timer besar</strong> &amp; poin ekstra!
                   </li>
                   <li>
-                    <strong>Chainsaw Fever:</strong> Penuhkan bar 100% untuk mematahkan dahan &amp;
-                    2x damage — hati-hati, <em>mode Chainsaw tidak menambah waktu!</em>
+                    <strong>Chainsaw Fever &amp; Item:</strong> Tangkap <em>Chrono (+Waktu)</em>,{' '}
+                    <em>Bolt (+25% Fever)</em>, dan <em>Gem (+3 Koin)</em>. Saat Chainsaw Fever aktif, timer
+                    melambat drastis agar lebih adil!
                   </li>
                 </ul>
               </div>

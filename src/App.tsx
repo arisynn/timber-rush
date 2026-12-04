@@ -407,14 +407,14 @@ export function App() {
       if (recordedRunKeyRef.current === runKey) return;
       recordedRunKeyRef.current = runKey;
 
-      const earnedTotalCoins = cur.coinsEarned + Math.floor(cur.score / 15);
+      const earnedTotalCoins = cur.coinsEarned + Math.floor(cur.score / 150);
       if (!isSupabaseConfigured) {
         setLocalSave((prev) => ({
           ...prev,
           bestScore: Math.max(prev.bestScore, cur.score),
           coins: prev.coins + earnedTotalCoins,
         }));
-        setLastReward({ xp: cur.score + cur.level * 4, coins: earnedTotalCoins });
+        setLastReward({ xp: Math.round(cur.score / 10) + cur.level * 4, coins: earnedTotalCoins });
         return;
       }
 
@@ -512,7 +512,7 @@ export function App() {
       mode: 'online',
       score: gameStateRef.current.score,
       level: gameStateRef.current.level,
-      coins: gameStateRef.current.coinsEarned + Math.floor(gameStateRef.current.score / 15),
+      coins: gameStateRef.current.coinsEarned + Math.floor(gameStateRef.current.score / 150),
       playerSkin: equippedPlayer,
       treeSkin: equippedTree,
       won,
@@ -562,10 +562,15 @@ export function App() {
         segment: outcome.choppedSegment,
         segmentBroken: outcome.segmentBroken,
         remainingHp: outcome.remainingHp,
+        pointsEarned: outcome.pointsEarned,
+        timerBonusMs: outcome.timerBonusMs,
         collectedCoin: outcome.collectedCoin,
+        collectedPowerup: outcome.collectedPowerup,
         shreddedBranch: outcome.shreddedBranch,
         shreddedBranchSide: outcome.shreddedBranchSide,
         triggeredChainsaw: outcome.triggeredChainsaw,
+        leveledUp: outcome.leveledUp,
+        newLevel: outcome.state.level,
         hitBranch: outcome.hitBranch,
         score: outcome.state.score,
       });
@@ -576,8 +581,14 @@ export function App() {
       } else {
         sfx.playChop(outcome.state.combo, isChainsawActive(outcome.state, nowMs), !outcome.segmentBroken);
         telegramHaptic('light');
-        if (outcome.shreddedBranch) {
+        if (outcome.collectedPowerup) {
+          sfx.playPowerup(outcome.collectedPowerup);
+          telegramHaptic('medium');
+        } else if (outcome.shreddedBranch) {
           sfx.playBranchSnap();
+          telegramHaptic('medium');
+        } else if (outcome.segmentBroken && outcome.choppedSegment.maxHp >= 2) {
+          sfx.playCrackBreak();
           telegramHaptic('medium');
         } else if (outcome.collectedCoin) {
           sfx.playCoin();
@@ -1028,7 +1039,14 @@ export function App() {
                   <IconHome />
                 </button>
                 <div className="hud-card">
-                  <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
+                  <img
+                    src={myAvatarUrl}
+                    alt={displayName}
+                    className="hud-avatar pixel-img"
+                    onError={(e) => {
+                      e.currentTarget.src = mySkinDef.portraitUrl;
+                    }}
+                  />
                   <div className="hud-player-text">
                     <div className="hud-name">
                       {mode === 'online' ? `YOU: ${gameState.score}` : `LV.${gameState.level}`}

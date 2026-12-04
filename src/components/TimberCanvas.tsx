@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getPlayerSkin, getTreeSkin, type PlayerSkinDef, type TreeSkinDef } from '../game/cosmetics.js';
-import { isChainsawActive } from '../game/engine.js';
-import type { GameState, PlayerSkinId, RivalLiveState, Side, TreeSkinId, TrunkSegment } from '../game/types.js';
+import { isChainsawActive, levelPointValue } from '../game/engine.js';
+import type { GameState, PlayerSkinId, PowerupType, RivalLiveState, Side, TreeSkinId, TrunkSegment } from '../game/types.js';
 
 interface FlyingLog {
   x: number;
@@ -66,10 +66,15 @@ export interface ChopFxEvent {
   segment: TrunkSegment;
   segmentBroken: boolean;
   remainingHp: number;
+  pointsEarned: number;
+  timerBonusMs: number;
   collectedCoin: boolean;
+  collectedPowerup: PowerupType;
   shreddedBranch: boolean;
   shreddedBranchSide: Side | null;
   triggeredChainsaw: boolean;
+  leveledUp: boolean;
+  newLevel: number;
   hitBranch: boolean;
   score: number;
 }
@@ -258,21 +263,50 @@ function drawTrunkSegment(
     ctx.fillRect(x - 2, y + 4, segW + 4, 3);
     ctx.fillRect(x - 2, y + segH - 7, segW + 4, 3);
 
-    // Progressive axe notch & cracks as HP drops
+    // Progressive axe notch & jagged glowing fissure cracks as HP drops
     const damageDone = seg.maxHp - seg.hp;
     if (damageDone > 0) {
       const dmgRatio = damageDone / seg.maxHp;
-      const notchW = Math.round(10 + dmgRatio * (segW * 0.36));
+      const notchW = Math.round(12 + dmgRatio * (segW * 0.4));
       const notchX = playerSide === 'left' ? x : x + segW - notchW;
       ctx.fillStyle = '#1b1410';
-      ctx.fillRect(notchX, y + Math.round(segH * 0.42), notchW, 12);
+      ctx.fillRect(notchX, y + Math.round(segH * 0.4), notchW, 13);
       ctx.fillStyle = tree.woodCore;
-      ctx.fillRect(notchX + (playerSide === 'left' ? 0 : 2), y + Math.round(segH * 0.45), Math.max(4, notchW - 2), 8);
+      ctx.fillRect(
+        notchX + (playerSide === 'left' ? 0 : 2),
+        y + Math.round(segH * 0.44),
+        Math.max(4, notchW - 2),
+        8,
+      );
 
-      // Crack lines across wood
-      ctx.fillStyle = '#1b1410';
-      ctx.fillRect(x + Math.round(segW * 0.35), y + 14, 3, Math.round(segH * 0.4 * dmgRatio) + 8);
-      ctx.fillRect(x + Math.round(segW * 0.58), y + 22, 3, Math.round(segH * 0.35 * dmgRatio) + 6);
+      // Jagged zig-zag crack lines spreading across the trunk face
+      ctx.strokeStyle = '#1b1410';
+      ctx.lineWidth = dmgRatio > 0.6 ? 4 : 3;
+      ctx.beginPath();
+      ctx.moveTo(x + segW * 0.25, y + 8);
+      ctx.lineTo(x + segW * 0.42, y + segH * 0.34);
+      ctx.lineTo(x + segW * 0.33, y + segH * 0.62);
+      ctx.lineTo(x + segW * 0.52, y + segH - 8);
+      ctx.stroke();
+
+      if (dmgRatio >= 0.34) {
+        ctx.beginPath();
+        ctx.moveTo(x + segW * 0.72, y + 10);
+        ctx.lineTo(x + segW * 0.56, y + segH * 0.46);
+        ctx.lineTo(x + segW * 0.68, y + segH - 10);
+        ctx.stroke();
+      }
+
+      // Hot glowing amber fissure core as trunk nears breaking point
+      if (dmgRatio >= 0.45) {
+        ctx.strokeStyle = seg.hp === 1 ? '#fef08a' : '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x + segW * 0.25, y + 8);
+        ctx.lineTo(x + segW * 0.42, y + segH * 0.34);
+        ctx.lineTo(x + segW * 0.33, y + segH * 0.62);
+        ctx.stroke();
+      }
     }
 
     // Crisp ×HP pixel badge on trunk center
@@ -313,6 +347,43 @@ function drawTrunkSegment(
     ctx.fillRect(Math.round(cx - spinW / 2), Math.round(cy - 9), spinW, 18);
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(Math.round(cx - spinW / 2 + 2), Math.round(cy - 7), Math.max(2, Math.round(spinW * 0.45)), 8);
+  }
+
+  // Deterministic Seeded Powerup Pickups ('clock' +Time, 'bolt' +Fever, 'gem' +3 Coins)
+  if (seg.powerup) {
+    const pSide: Side = seg.branch === 'left' ? 'right' : 'left';
+    const px = pSide === 'left' ? x - 34 : x + segW + 34;
+    const bob = Math.sin(nowMs * 0.008 + seg.id) * 4;
+    const py = y + segH * 0.5 + bob;
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(Math.round(px - 13), Math.round(py - 13), 26, 26);
+
+    if (seg.powerup === 'clock') {
+      ctx.fillStyle = '#0891b2';
+      ctx.fillRect(Math.round(px - 11), Math.round(py - 11), 22, 22);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(Math.round(px - 9), Math.round(py - 9), 18, 18);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(Math.round(px - 2), Math.round(py - 6), 4, 8);
+      ctx.fillRect(Math.round(px - 2), Math.round(py), 7, 3);
+    } else if (seg.powerup === 'bolt') {
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(Math.round(px - 11), Math.round(py - 11), 22, 22);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(Math.round(px - 9), Math.round(py - 9), 18, 18);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(Math.round(px - 1), Math.round(py - 7), 6, 4);
+      ctx.fillRect(Math.round(px - 5), Math.round(py - 3), 8, 4);
+      ctx.fillRect(Math.round(px - 3), Math.round(py + 1), 6, 6);
+    } else {
+      ctx.fillStyle = '#059669';
+      ctx.fillRect(Math.round(px - 11), Math.round(py - 11), 22, 22);
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(Math.round(px - 8), Math.round(py - 8), 16, 16);
+      ctx.fillStyle = '#d1fae5';
+      ctx.fillRect(Math.round(px - 4), Math.round(py - 6), 6, 6);
+    }
   }
 }
 
@@ -649,16 +720,52 @@ export function TimberCanvas({
         vrot: throwDir * (6.2 + Math.random() * 3.5),
         life: 1.05,
       });
+
+      if (chopFx.segment.maxHp >= 2) {
+        // Dramatic shatter burst & bonus time popup on tough log destruction!
+        shakeEndMsRef.current = now + 185;
+        for (let i = 0; i < 16; i++) {
+          particlesRef.current.push({
+            x: cx + (Math.random() - 0.5) * 48,
+            y: groundY - segH * 0.5 + (Math.random() - 0.5) * 26,
+            vx: (Math.random() - 0.5) * 420,
+            vy: -190 - Math.random() * 260,
+            size: 5 + Math.floor(Math.random() * 5),
+            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f59e0b' : tree.woodCore,
+            life: 0.82,
+          });
+        }
+        const bonusSec = (chopFx.timerBonusMs / 1000).toFixed(1);
+        popupsRef.current.push({
+          x: cx,
+          y: groundY - segH * 1.45,
+          text: `PECAH! +${bonusSec}s`,
+          color: '#34d399',
+          scale: 1.2,
+          life: 0.95,
+        });
+      }
     } else if (!chopFx.hitBranch) {
-      // Tough multi-hit log chipped — micro bounce + hit spark!
-      dropOffsetRef.current = 6;
+      // Tough multi-hit log cracked — micro bounce + golden crack sparks!
+      dropOffsetRef.current = 7;
+      for (let i = 0; i < 10; i++) {
+        particlesRef.current.push({
+          x: cx + (chopFx.side === 'left' ? -18 : 18),
+          y: groundY - segH * 0.5 + (Math.random() - 0.5) * 22,
+          vx: (Math.random() - 0.5) * 260 + throwDir * 70,
+          vy: -140 - Math.random() * 180,
+          size: 4 + Math.floor(Math.random() * 4),
+          color: i % 2 === 0 ? '#fde047' : tree.woodCore,
+          life: 0.52,
+        });
+      }
       popupsRef.current.push({
-        x: cx + (chopFx.side === 'left' ? -36 : 36),
+        x: cx + (chopFx.side === 'left' ? -38 : 38),
         y: groundY - segH * 0.9,
-        text: `x${chopFx.remainingHp}`,
+        text: `RETAK! x${chopFx.remainingHp}`,
         color: '#fde047',
         scale: 1.15,
-        life: 0.55,
+        life: 0.6,
       });
     }
 
@@ -728,7 +835,28 @@ export function TimberCanvas({
       });
     }
 
-    if (chopFx.collectedCoin && !chopFx.shreddedBranch) {
+    if (chopFx.collectedPowerup && !chopFx.hitBranch) {
+      const powerText =
+        chopFx.collectedPowerup === 'clock'
+          ? '+1.0s WAKTU!'
+          : chopFx.collectedPowerup === 'bolt'
+            ? '+25% FEVER!'
+            : '+3 COINS!';
+      const powerColor =
+        chopFx.collectedPowerup === 'clock'
+          ? '#22d3ee'
+          : chopFx.collectedPowerup === 'bolt'
+            ? '#38bdf8'
+            : '#34d399';
+      popupsRef.current.push({
+        x: cx + (chopFx.side === 'left' ? 46 : -46),
+        y: groundY - segH * 1.9,
+        text: powerText,
+        color: powerColor,
+        scale: 1.25,
+        life: 1.0,
+      });
+    } else if (chopFx.collectedCoin && !chopFx.shreddedBranch) {
       popupsRef.current.push({
         x: cx + (chopFx.side === 'left' ? -52 : 52),
         y: groundY - segH * 1.4,
@@ -736,6 +864,16 @@ export function TimberCanvas({
         color: '#fde047',
         scale: 1.0,
         life: 0.8,
+      });
+    }
+    if (chopFx.leveledUp && !chopFx.hitBranch) {
+      popupsRef.current.push({
+        x: cx,
+        y: groundY - segH * 2.8,
+        text: `LEVEL ${chopFx.newLevel}! +${levelPointValue(chopFx.newLevel)} PTS`,
+        color: '#fde047',
+        scale: 1.28,
+        life: 1.35,
       });
     }
     if (chopFx.triggeredChainsaw) {
@@ -1043,14 +1181,24 @@ export function TimberCanvas({
         ctx.fillText(String(state.score), 0, 0);
         ctx.restore();
 
+        if (!state.gameOver) {
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 10px "Press Start 2P", monospace';
+          const rateText = `LV.${state.level} · +${levelPointValue(state.level)} PTS`;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(rateText, w * 0.5 + 2, scoreY + 20);
+          ctx.fillStyle = '#a7f3d0';
+          ctx.fillText(rateText, w * 0.5, scoreY + 18);
+        }
+
         if (state.combo >= 3 && !state.gameOver) {
           ctx.textAlign = 'center';
           ctx.font = 'bold 11px "Press Start 2P", monospace';
           ctx.fillStyle = '#0f172a';
           const comboText = `${state.combo}x COMBO`;
-          ctx.fillText(comboText, w * 0.5 + 2, scoreY + 28);
+          ctx.fillText(comboText, w * 0.5 + 2, scoreY + 40);
           ctx.fillStyle = chainsawOn ? '#38bdf8' : '#fde047';
-          ctx.fillText(comboText, w * 0.5, scoreY + 26);
+          ctx.fillText(comboText, w * 0.5, scoreY + 38);
         }
 
         popupsRef.current = popupsRef.current.filter((pop) => {
