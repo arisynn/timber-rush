@@ -1,0 +1,56 @@
+export type Side = 'left' | 'right';
+export type BranchSide = Side | 'none';
+export type GameMode = 'solo' | 'online';
+
+export type PlayerSkinId = 'classic' | 'abe' | 'ronin' | 'cyber' | 'viking' | 'king';
+export type TreeSkinId = 'pine' | 'sakura' | 'palm' | 'bamboo' | 'birch' | 'redwood';
+
+export interface TrunkSegment {
+  id: number;
+  branch: BranchSide;
+  hasCoin: boolean;
+  barkSeed: number;
+}
+
+export interface GameState {
+  seed: number;
+  nextSegmentIndex: number;
+  segments: TrunkSegment[];
+  playerSide: Side;
+  score: number;
+  level: number;
+  combo: number;
+  maxCombo: number;
+  coinsEarned: number;
+  feverCharge: number; // 0..100
+  chainsawUntilMs: number;
+  lastChopAtMs: number;
+  timerMs: number;
+  maxTimerMs: number;
+  started: boolean;
+  gameOver: boolean;
+  deathReason: 'branch' | 'timeout' | null;
+  totalChops: number;
+  chainsawActivations: number;
+}
+
+export interface ChopOutcome {
+  state: GameState;
+  choppedSegment: TrunkSegment;
+  collectedCoin: boolean;
+  shreddedBranch: boolean;
+  triggeredChainsaw: boolean;
+  leveledUp: boolean;
+  hitBranch: boolean;
+}
+
+export interface RivalLiveState {
+  name: string;
+  playerSkin: PlayerSkinId;
+  treeSkin: TreeSkinId;
+  score: number;
+  side: Side;
+  isChainsaw: boolean;
+  alive: boolean;
+  lastChopAt: number;
+}
