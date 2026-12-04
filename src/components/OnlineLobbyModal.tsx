@@ -66,7 +66,7 @@ export function OnlineLobbyModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <motion.div
-        className="pixel-modal"
+        className="pixel-modal wood-panel"
         initial={{ scale: 0.92, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 380, damping: 26 }}

@@ -10,6 +10,8 @@ export interface TrunkSegment {
   branch: BranchSide;
   hasCoin: boolean;
   barkSeed: number;
+  hp: number;
+  maxHp: number;
 }
 
 export interface GameState {
@@ -37,8 +39,11 @@ export interface GameState {
 export interface ChopOutcome {
   state: GameState;
   choppedSegment: TrunkSegment;
+  segmentBroken: boolean;
+  remainingHp: number;
   collectedCoin: boolean;
   shreddedBranch: boolean;
+  shreddedBranchSide: Side | null;
   triggeredChainsaw: boolean;
   leveledUp: boolean;
   hitBranch: boolean;

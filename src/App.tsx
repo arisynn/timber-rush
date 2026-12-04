@@ -1,11 +1,12 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LeaderboardModal } from './components/LeaderboardModal.tsx';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal.tsx';
 import { ShopModal } from './components/ShopModal.tsx';
 import { type ChopFxEvent, TimberCanvas } from './components/TimberCanvas.tsx';
-import { getPlayerSkin } from './game/cosmetics.ts';
-import { applyChop, createInitialGameState, isChainsawActive, tickGameTimer } from './game/engine.ts';
-import { sfx } from './game/sound.ts';
+import { getPlayerSkin, getTreeSkin } from './game/cosmetics.js';
+import { applyChop, createInitialGameState, isChainsawActive, tickGameTimer } from './game/engine.js';
+import { sfx } from './game/sound.js';
 import type {
   GameMode,
   GameState,
@@ -13,7 +14,7 @@ import type {
   RivalLiveState,
   Side,
   TreeSkinId,
-} from './game/types.ts';
+} from './game/types.js';
 import {
   cancelWaitingRoom,
   createDuelRealtimeChannel,
@@ -90,10 +91,31 @@ function saveLocal(data: LocalSave): void {
   }
 }
 
+function IconHome() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 1L1 7h2v7h4v-4h2v4h4V7h2L8 1z" />
+    </svg>
+  );
+}
+
+function IconSound({ muted }: { muted: boolean }) {
+  return muted ? (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M2 6h3l4-3v10L5 10H2V6zm9.5 1L14 9.5 13 10.5 10.5 8 13 5.5l1 1L11.5 7z" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M2 6h3l4-3v10L5 10H2V6zm9-1.5a4.5 4.5 0 010 7l-1-1.2a3 3 0 000-4.6l1-1.2zm2-2a7.5 7.5 0 010 11l-1-1.2a6 6 0 000-8.6l1-1.2z" />
+    </svg>
+  );
+}
+
 export function App() {
   const tgBoot = useMemo(() => initTelegramApp(), []);
   const initialLocal = useMemo(() => loadLocalSave(), []);
 
+  const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
   const [mode, setMode] = useState<GameMode>('solo');
   const [displayName, setDisplayName] = useState(
     tgBoot.user?.displayName || initialLocal.displayName,
@@ -111,9 +133,11 @@ export function App() {
   const [chopFx, setChopFx] = useState<ChopFxEvent | null>(null);
   const fxSeqRef = useRef(0);
   const [muted, setMuted] = useState(false);
+  const [flashSide, setFlashSide] = useState<Side | null>(null);
 
   // Modals
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopInitialTab, setShopInitialTab] = useState<'player' | 'tree'>('player');
   const [lobbyOpen, setLobbyOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
 
@@ -145,7 +169,6 @@ export function App() {
   const lastBroadcastAtRef = useRef(0);
   const recordedRunKeyRef = useRef<string | null>(null);
 
-  // Authoritative cosmetic & wallet values (Supabase profile merged with local fallback)
   const coins = profile ? profile.coins : localSave.coins;
   const bestScore = Math.max(profile?.best_score ?? 0, localSave.bestScore ?? 0);
   const unlockedPlayers = profile?.unlocked_players ?? localSave.unlockedPlayers;
@@ -154,6 +177,7 @@ export function App() {
   const equippedTree = profile?.equipped_tree ?? localSave.equippedTree;
 
   const mySkinDef = getPlayerSkin(equippedPlayer);
+  const myTreeDef = getTreeSkin(equippedTree);
 
   // Boot Supabase profile & optional ?room=CODE invite
   useEffect(() => {
@@ -189,6 +213,7 @@ export function App() {
           setMyRole(role);
           setActiveRoom(room);
           setMode('online');
+          setScreen('playing');
           setLobbyOpen(false);
         }
       } catch (err) {
@@ -225,8 +250,8 @@ export function App() {
       setActiveRoom(updated);
       if (updated.status === 'countdown' || updated.status === 'playing') {
         setLobbyOpen(false);
+        setScreen('playing');
       }
-      // Update rival snapshot from DB if broadcast hasn't arrived yet
       const oppName = myRole === 'host' ? updated.guest_name : updated.host_name;
       if (oppName) {
         setRivalLive((prev) => ({
@@ -276,6 +301,7 @@ export function App() {
     const fresh = createInitialGameState(activeRoom.seed);
     gameStateRef.current = fresh;
     setGameState(fresh);
+    setScreen('playing');
     setLastReward(null);
     recordedRunKeyRef.current = null;
 
@@ -309,7 +335,6 @@ export function App() {
       } else {
         window.clearInterval(interval);
         setCountdownText(null);
-        // Start timer immediately on Online duel start
         const startedState = { ...gameStateRef.current, started: true };
         gameStateRef.current = startedState;
         setGameState(startedState);
@@ -322,7 +347,7 @@ export function App() {
     return () => window.clearInterval(interval);
   }, [activeRoom, myRole]);
 
-  // 60fps Timer Drain Loop
+  // 60fps Timer Drain Loop (only when actively playing!)
   useEffect(() => {
     let raf = 0;
     let prev = performance.now();
@@ -332,7 +357,15 @@ export function App() {
       prev = now;
       const cur = gameStateRef.current;
 
-      if (cur.started && !cur.gameOver && !countdownText && !shopOpen && !lobbyOpen && !leaderboardOpen) {
+      if (
+        screen === 'playing' &&
+        cur.started &&
+        !cur.gameOver &&
+        !countdownText &&
+        !shopOpen &&
+        !lobbyOpen &&
+        !leaderboardOpen
+      ) {
         const next = tickGameTimer(cur, dt, Date.now());
         if (next !== cur) {
           gameStateRef.current = next;
@@ -348,12 +381,12 @@ export function App() {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [countdownText, shopOpen, lobbyOpen, leaderboardOpen]);
+  }, [screen, countdownText, shopOpen, lobbyOpen, leaderboardOpen]);
 
-  // Record finished Solo run OR sync finished Online duel result
+  // Record finished Solo run OR sync Online KO
   useEffect(() => {
     const cur = gameState;
-    if (!cur.gameOver) return;
+    if (screen !== 'playing' || !cur.gameOver) return;
 
     if (mode === 'solo') {
       const runKey = `solo:${cur.seed}:${cur.totalChops}:${cur.score}`;
@@ -389,7 +422,6 @@ export function App() {
         setLastReward({ xp: res.xpDelta, coins: res.coinsAdded });
       });
     } else if (mode === 'online' && activeRoom && myRole) {
-      // Broadcast KO and sync to Postgres
       duelBroadcastRef.current?.sendFrame({
         name: displayName,
         playerSkin: equippedPlayer,
@@ -412,6 +444,7 @@ export function App() {
       });
     }
   }, [
+    screen,
     gameState.gameOver,
     mode,
     activeRoom?.id,
@@ -422,9 +455,10 @@ export function App() {
     tgBoot.user,
   ]);
 
-  // If rival already KO'd and we just passed their score -> claim victory immediately!
+  // Claim Online win immediately when rival is KO and we beat their score
   useEffect(() => {
     if (
+      screen !== 'playing' ||
       mode !== 'online' ||
       !activeRoom ||
       activeRoom.status === 'finished' ||
@@ -446,7 +480,7 @@ export function App() {
         if (updated) setActiveRoom(updated);
       });
     }
-  }, [mode, activeRoom, myRole, rivalLive, gameState.score, gameState.gameOver]);
+  }, [screen, mode, activeRoom, myRole, rivalLive, gameState.score, gameState.gameOver]);
 
   // Record Online XP/Coins once room finishes
   useEffect(() => {
@@ -477,15 +511,28 @@ export function App() {
       if (res.profile) setProfile(res.profile);
       setLastReward({ xp: res.xpDelta, coins: res.coinsAdded });
     });
-  }, [activeRoom?.status, activeRoom?.id, activeRoom?.seed, mode, myRole, displayName, equippedPlayer, equippedTree, tgBoot.user]);
+  }, [
+    activeRoom?.status,
+    activeRoom?.id,
+    activeRoom?.seed,
+    mode,
+    myRole,
+    displayName,
+    equippedPlayer,
+    equippedTree,
+    tgBoot.user,
+  ]);
 
   const handleChop = useCallback(
     (side: Side) => {
-      if (countdownText || shopOpen || lobbyOpen || leaderboardOpen) return;
+      if (screen !== 'playing' || countdownText || shopOpen || lobbyOpen || leaderboardOpen) return;
       if (mode === 'online' && activeRoom?.status === 'waiting') return;
 
       const cur = gameStateRef.current;
       if (cur.gameOver) return;
+
+      setFlashSide(side);
+      window.setTimeout(() => setFlashSide((prev) => (prev === side ? null : prev)), 95);
 
       const nowMs = Date.now();
       const outcome = applyChop(cur, side, nowMs);
@@ -497,8 +544,11 @@ export function App() {
         seq: fxSeqRef.current,
         side,
         segment: outcome.choppedSegment,
+        segmentBroken: outcome.segmentBroken,
+        remainingHp: outcome.remainingHp,
         collectedCoin: outcome.collectedCoin,
         shreddedBranch: outcome.shreddedBranch,
+        shreddedBranchSide: outcome.shreddedBranchSide,
         triggeredChainsaw: outcome.triggeredChainsaw,
         hitBranch: outcome.hitBranch,
         score: outcome.state.score,
@@ -508,9 +558,14 @@ export function App() {
         sfx.playGameOver();
         telegramHaptic('error');
       } else {
-        sfx.playChop(outcome.state.combo, isChainsawActive(outcome.state, nowMs));
+        sfx.playChop(outcome.state.combo, isChainsawActive(outcome.state, nowMs), !outcome.segmentBroken);
         telegramHaptic('light');
-        if (outcome.collectedCoin) sfx.playCoin();
+        if (outcome.shreddedBranch) {
+          sfx.playBranchSnap();
+          telegramHaptic('medium');
+        } else if (outcome.collectedCoin) {
+          sfx.playCoin();
+        }
         if (outcome.triggeredChainsaw) {
           sfx.playChainsawRev();
           telegramHaptic('medium');
@@ -536,6 +591,7 @@ export function App() {
       }
     },
     [
+      screen,
       countdownText,
       shopOpen,
       lobbyOpen,
@@ -557,6 +613,7 @@ export function App() {
     setRivalLive(null);
     setCountdownText(null);
     setMode('solo');
+    setScreen('playing');
     setLastReward(null);
     recordedRunKeyRef.current = null;
     const fresh = createInitialGameState(Math.floor(Math.random() * 9000000) + 1000);
@@ -564,27 +621,44 @@ export function App() {
     setGameState(fresh);
   }, [activeRoom]);
 
-  // Keyboard support
+  const returnToMenu = useCallback(() => {
+    if (activeRoom && activeRoom.status === 'waiting') {
+      void cancelWaitingRoom(activeRoom.id);
+    }
+    setActiveRoom(null);
+    setMyRole(null);
+    setRivalLive(null);
+    setCountdownText(null);
+    setMode('solo');
+    setScreen('menu');
+    const preview = createInitialGameState(Math.floor(Math.random() * 9000000) + 1000);
+    gameStateRef.current = preview;
+    setGameState(preview);
+  }, [activeRoom]);
+
+  // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-        e.preventDefault();
-        handleChop('left');
-      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-        e.preventDefault();
-        handleChop('right');
-      } else if ((e.key === ' ' || e.key === 'Enter') && gameStateRef.current.gameOver && mode === 'solo') {
-        e.preventDefault();
-        startSoloGame();
+      if (screen === 'playing') {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+          e.preventDefault();
+          handleChop('left');
+        } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+          e.preventDefault();
+          handleChop('right');
+        } else if ((e.key === ' ' || e.key === 'Enter') && gameStateRef.current.gameOver && mode === 'solo') {
+          e.preventDefault();
+          startSoloGame();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleChop, mode, startSoloGame]);
+  }, [screen, handleChop, mode, startSoloGame]);
 
   const handleUnlockOrEquip = async (kind: 'player' | 'tree', skinId: string, isUnlocked: boolean) => {
     setShopError(null);
@@ -640,6 +714,7 @@ export function App() {
       setMode('online');
       if (room.status === 'countdown') {
         setLobbyOpen(false);
+        setScreen('playing');
       }
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Gagal mencari match.');
@@ -687,6 +762,7 @@ export function App() {
       setActiveRoom(room);
       setMode('online');
       setLobbyOpen(false);
+      setScreen('playing');
     } catch (err) {
       setLobbyError(err instanceof Error ? err.message : 'Gagal masuk ke room.');
     } finally {
@@ -719,192 +795,374 @@ export function App() {
 
   return (
     <div className="arcade-shell">
+      {/* 60fps Living Pixel-Art World Canvas */}
       <TimberCanvas
         gameState={gameState}
         playerSkinId={equippedPlayer}
         treeSkinId={equippedTree}
         chopFx={chopFx}
-        rival={mode === 'online' ? rivalLive : null}
+        rival={screen === 'playing' && mode === 'online' ? rivalLive : null}
+        previewOnly={screen === 'menu'}
       />
 
-      {/* Top HUD */}
-      <div className="hud-overlay">
-        <div className="hud-top-row">
-          <div className="hud-card">
-            <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
-            <div className="hud-player-text">
-              <div className="hud-name">{displayName}</div>
-              <div className="hud-sub">
-                LV.{gameState.level} · BEST {bestScore}
+      {/* ==================== MAIN MENU SCREEN ==================== */}
+      <AnimatePresence>
+        {screen === 'menu' && (
+          <motion.div
+            className="menu-screen"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, scale: 1.03 }}
+            transition={{ duration: 0.22 }}
+          >
+            <div className="menu-topbar">
+              <div className="hud-card">
+                <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
+                <div className="hud-player-text">
+                  <div className="hud-name">{displayName}</div>
+                  <div className="hud-sub">BEST {bestScore}</div>
+                </div>
+              </div>
+
+              <div className="hud-right-group">
+                <div className="coin-pill">
+                  <span className="coin-dot" />
+                  <span>{coins}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-pixel-btn"
+                  aria-label="Toggle Sound"
+                  onClick={() => {
+                    sfx.muted = !muted;
+                    setMuted(!muted);
+                  }}
+                >
+                  <IconSound muted={muted} />
+                </button>
+              </div>
+            </div>
+
+            <motion.div
+              className="menu-hero"
+              initial={{ y: -22, scale: 0.9, opacity: 0 }}
+              animate={{ y: 0, scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+            >
+              <motion.img
+                src="/assets/ui/logo.png"
+                alt="TIMBER RUSH"
+                className="menu-logo pixel-img"
+                animate={{ y: [0, -5, 0] }}
+                transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
+              />
+              <div className="menu-subtitle">PIXEL LUMBERJACK · 1v1 ONLINE DUEL</div>
+            </motion.div>
+
+            <motion.div
+              className="menu-card wood-panel"
+              initial={{ y: 28, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 340, damping: 26, delay: 0.06 }}
+            >
+              <motion.button
+                whileTap={{ scale: 0.96, y: 2 }}
+                type="button"
+                className="pixel-btn btn-green full-width big-cta"
+                onClick={startSoloGame}
+              >
+                ▶ PLAY SOLO
+              </motion.button>
+
+              <motion.button
+                whileTap={{ scale: 0.96, y: 2 }}
+                type="button"
+                className="pixel-btn btn-gold full-width big-cta"
+                onClick={() => setLobbyOpen(true)}
+              >
+                ⚔ ONLINE 1v1 DUEL
+              </motion.button>
+
+              <div className="menu-secondary-row">
+                <motion.button
+                  whileTap={{ scale: 0.96, y: 2 }}
+                  type="button"
+                  className="pixel-btn btn-wood"
+                  onClick={() => {
+                    setShopInitialTab('player');
+                    setShopOpen(true);
+                  }}
+                >
+                  SKINS &amp; TREES
+                </motion.button>
+                <motion.button
+                  whileTap={{ scale: 0.96, y: 2 }}
+                  type="button"
+                  className="pixel-btn btn-wood"
+                  onClick={() => setLeaderboardOpen(true)}
+                >
+                  TOP RANK
+                </motion.button>
+              </div>
+
+              <div className="equipped-strip">
+                <button
+                  type="button"
+                  className="equipped-pill"
+                  onClick={() => {
+                    setShopInitialTab('player');
+                    setShopOpen(true);
+                  }}
+                >
+                  <img
+                    src={mySkinDef.portraitUrl}
+                    alt={mySkinDef.name}
+                    className="equipped-mini-img pixel-img"
+                  />
+                  <div className="equipped-pill-text">
+                    <span className="equipped-kicker">PENEBANG</span>
+                    <span className="equipped-val">{mySkinDef.name}</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="equipped-pill"
+                  onClick={() => {
+                    setShopInitialTab('tree');
+                    setShopOpen(true);
+                  }}
+                >
+                  <img
+                    src={myTreeDef.cardUrl}
+                    alt={myTreeDef.name}
+                    className="equipped-mini-img pixel-img"
+                  />
+                  <div className="equipped-pill-text">
+                    <span className="equipped-kicker">POHON</span>
+                    <span className="equipped-val">{myTreeDef.name}</span>
+                  </div>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== FOCUSED GAMEPLAY HUD ==================== */}
+      {screen === 'playing' && (
+        <>
+          <div className="hud-overlay">
+            <div className="hud-top-row">
+              <div className="hud-left-group">
+                <button
+                  type="button"
+                  className="icon-pixel-btn"
+                  aria-label="Main Menu"
+                  title="Kembali ke Menu Utama"
+                  onClick={returnToMenu}
+                >
+                  <IconHome />
+                </button>
+                <div className="hud-card">
+                  <img src={mySkinDef.portraitUrl} alt={mySkinDef.name} className="hud-avatar pixel-img" />
+                  <div className="hud-player-text">
+                    <div className="hud-name">
+                      {mode === 'online' ? `YOU: ${gameState.score}` : `LV.${gameState.level}`}
+                    </div>
+                    <div className="hud-sub">
+                      {mode === 'online' ? displayName : `BEST ${bestScore}`}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {mode === 'online' && activeRoom && (
+                <div className="live-pill">
+                  1v1
+                  <br />
+                  LIVE
+                </div>
+              )}
+
+              <div className="hud-right-group">
+                <div className="coin-pill">
+                  <span className="coin-dot" />
+                  <span>{coins + (gameState.gameOver ? 0 : gameState.coinsEarned)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-pixel-btn"
+                  aria-label="Toggle Sound"
+                  onClick={() => {
+                    sfx.muted = !muted;
+                    setMuted(!muted);
+                  }}
+                >
+                  <IconSound muted={muted} />
+                </button>
+              </div>
+            </div>
+
+            <div className="timer-stack">
+              <div className="timer-frame">
+                <div
+                  className={`timer-fill ${timerPct < 30 ? 'low' : ''}`}
+                  style={{ width: `${timerPct}%` }}
+                />
+              </div>
+              <div className="fever-frame">
+                <div
+                  className={`fever-fill ${chainsawOn ? 'active' : ''}`}
+                  style={{ width: `${gameState.feverCharge}%` }}
+                />
+                <span className="fever-label">
+                  {chainsawOn
+                    ? 'CHAINSAW FEVER · SNAP!'
+                    : `CHAINSAW FEVER ${gameState.feverCharge}%`}
+                </span>
               </div>
             </div>
           </div>
 
-          {mode === 'online' && activeRoom && (
-            <div className="live-pill">
-              1v1
-              <br />
-              LIVE
+          {/* Ultra-Focused Full-Height Left/Right Tap Zones (NO bottom nav bar clutter!) */}
+          {!gameState.gameOver && !countdownText && (
+            <div className="tap-zones">
+              <div
+                className="tap-half"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleChop('left');
+                }}
+              >
+                <div
+                  className={`tap-hint ${gameState.started ? 'subtle' : ''} ${flashSide === 'left' ? 'flash' : ''}`}
+                >
+                  ◀ CHOP LEFT
+                </div>
+              </div>
+              <div
+                className="tap-half"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleChop('right');
+                }}
+              >
+                <div
+                  className={`tap-hint ${gameState.started ? 'subtle' : ''} ${flashSide === 'right' ? 'flash' : ''}`}
+                >
+                  CHOP RIGHT ▶
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="hud-right-group">
-            <div className="coin-pill">
-              <span className="coin-dot" />
-              <span>{coins}</span>
-            </div>
-            <button
-              type="button"
-              className="icon-pixel-btn"
-              title="Mute / Unmute"
-              onClick={() => {
-                sfx.muted = !muted;
-                setMuted(!muted);
-              }}
-            >
-              {muted ? 'OFF' : 'SFX'}
-            </button>
-          </div>
-        </div>
-
-        <div className="timer-stack">
-          <div className="timer-frame">
-            <div
-              className={`timer-fill ${timerPct < 30 ? 'low' : ''}`}
-              style={{ width: `${timerPct}%` }}
-            />
-          </div>
-          <div className="fever-frame">
-            <div
-              className={`fever-fill ${chainsawOn ? 'active' : ''}`}
-              style={{ width: `${gameState.feverCharge}%` }}
-            />
-            <span className="fever-label">
-              {chainsawOn ? 'CHAINSAW OVERDRIVE!' : `CHAINSAW FEVER ${gameState.feverCharge}%`}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Left / Right Instant Tap Zones */}
-      {!gameState.gameOver && !countdownText && (
-        <div className="tap-zones">
-          <div
-            className="tap-half"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleChop('left');
-            }}
-          >
-            <div className={`tap-hint ${gameState.started ? 'subtle' : ''}`}>◀ CHOP LEFT</div>
-          </div>
-          <div
-            className="tap-half"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleChop('right');
-            }}
-          >
-            <div className={`tap-hint ${gameState.started ? 'subtle' : ''}`}>CHOP RIGHT ▶</div>
-          </div>
-        </div>
-      )}
-
-      {/* Online Waiting / Countdown Overlay */}
-      {countdownText && (
-        <div className="center-overlay">
-          <div className="countdown-num">{countdownText}</div>
-        </div>
-      )}
-
-      {/* Game Over / Match Summary Overlay */}
-      {gameState.gameOver && (
-        <div className="center-overlay">
-          <div className="gameover-card">
-            <h2 className="gameover-title">
-              {gameState.deathReason === 'timeout' ? 'WAKTU HABIS!' : 'KENA RANTING!'}
-            </h2>
-
-            {duelResultLabel && <div className="duel-banner">{duelResultLabel}</div>}
-
-            <div className="gameover-stats">
-              <div className="stat-box">
-                <div className="stat-val">{gameState.score}</div>
-                <div className="stat-lbl">SCORE</div>
+          {/* Online 3-2-1-CHOP Spring Countdown */}
+          <AnimatePresence>
+            {countdownText && (
+              <div className="center-overlay">
+                <motion.div
+                  key={countdownText}
+                  initial={{ scale: 0.4, opacity: 0 }}
+                  animate={{ scale: 1.1, opacity: 1 }}
+                  exit={{ scale: 1.6, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                  className="countdown-num"
+                >
+                  {countdownText}
+                </motion.div>
               </div>
-              <div className="stat-box">
-                <div className="stat-val">LV.{gameState.level}</div>
-                <div className="stat-lbl">LEVEL</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-val">+{lastReward?.coins ?? gameState.coinsEarned}</div>
-                <div className="stat-lbl">COINS</div>
-              </div>
-            </div>
+            )}
+          </AnimatePresence>
 
-            <div className="gameover-actions">
-              {mode === 'online' && activeRoom ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={activeRoom.status !== 'finished'}
-                    onClick={handleRematch}
-                    className="pixel-btn btn-green big-cta"
-                  >
-                    {activeRoom.status === 'finished' ? 'REMATCH 1v1' : 'MENUNGGU LAWAN...'}
-                  </button>
-                  <button type="button" onClick={startSoloGame} className="pixel-btn btn-wood">
-                    PINDAH KE SOLO
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={startSoloGame} className="pixel-btn btn-green big-cta">
-                  MAIN LAGI (TAP / SPACE)
-                </button>
-              )}
-              <button type="button" onClick={() => setShopOpen(true)} className="pixel-btn btn-gold">
-                SKINS &amp; WORLD TREES
-              </button>
-            </div>
-          </div>
-        </div>
+          {/* Game Over / Match Summary Spring Modal */}
+          <AnimatePresence>
+            {gameState.gameOver && (
+              <motion.div
+                className="center-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+              >
+                <motion.div
+                  className="gameover-card wood-panel"
+                  initial={{ scale: 0.86, y: 24, opacity: 0 }}
+                  animate={{ scale: 1, y: 0, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                >
+                  <h2 className="gameover-title">
+                    {gameState.deathReason === 'timeout' ? 'WAKTU HABIS!' : 'KENA RANTING!'}
+                  </h2>
+
+                  {duelResultLabel && <div className="duel-banner">{duelResultLabel}</div>}
+
+                  <div className="gameover-stats">
+                    <div className="stat-box">
+                      <div className="stat-val">{gameState.score}</div>
+                      <div className="stat-lbl">SCORE</div>
+                    </div>
+                    <div className="stat-box">
+                      <div className="stat-val">LV.{gameState.level}</div>
+                      <div className="stat-lbl">LEVEL</div>
+                    </div>
+                    <div className="stat-box">
+                      <div className="stat-val">+{lastReward?.coins ?? gameState.coinsEarned}</div>
+                      <div className="stat-lbl">COINS</div>
+                    </div>
+                  </div>
+
+                  <div className="gameover-actions">
+                    {mode === 'online' && activeRoom ? (
+                      <>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          disabled={activeRoom.status !== 'finished'}
+                          onClick={handleRematch}
+                          className="pixel-btn btn-green big-cta"
+                        >
+                          {activeRoom.status === 'finished' ? 'REMATCH 1v1' : 'MENUNGGU LAWAN...'}
+                        </motion.button>
+                        <button type="button" onClick={returnToMenu} className="pixel-btn btn-wood">
+                          MENU UTAMA
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          onClick={startSoloGame}
+                          className="pixel-btn btn-green big-cta"
+                        >
+                          MAIN LAGI
+                        </motion.button>
+                        <div className="menu-secondary-row">
+                          <button
+                            type="button"
+                            onClick={() => setShopOpen(true)}
+                            className="pixel-btn btn-gold"
+                          >
+                            SKINS
+                          </button>
+                          <button type="button" onClick={returnToMenu} className="pixel-btn btn-wood">
+                            MENU UTAMA
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
       )}
-
-      {/* Bottom Retro Navigation */}
-      <div className="bottom-nav">
-        <button
-          type="button"
-          className={`nav-tab ${mode === 'solo' && !shopOpen && !lobbyOpen && !leaderboardOpen ? 'active' : ''}`}
-          onClick={startSoloGame}
-        >
-          <span>SOLO</span>
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${mode === 'online' || lobbyOpen ? 'active' : ''}`}
-          onClick={() => setLobbyOpen(true)}
-        >
-          <span>ONLINE 1v1</span>
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${shopOpen ? 'active' : ''}`}
-          onClick={() => setShopOpen(true)}
-        >
-          <span>SKINS</span>
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${leaderboardOpen ? 'active' : ''}`}
-          onClick={() => setLeaderboardOpen(true)}
-        >
-          <span>TOP RANK</span>
-        </button>
-      </div>
 
       {/* Modals */}
       <ShopModal
         open={shopOpen}
+        initialTab={shopInitialTab}
         coins={coins}
         unlockedPlayers={unlockedPlayers}
         unlockedTrees={unlockedTrees}
@@ -926,7 +1184,7 @@ export function App() {
         onQuickMatch={handleQuickMatch}
         onCreateRoom={handleCreateRoom}
         onJoinCode={handleJoinCode}
-        onCancelWaiting={startSoloGame}
+        onCancelWaiting={returnToMenu}
         onClose={() => setLobbyOpen(false)}
       />
 

@@ -3,7 +3,8 @@ import type { ChopOutcome, GameState, Side, TrunkSegment } from './types.js';
 
 export const VISIBLE_SEGMENTS = 10;
 export const MAX_TIMER_MS = 5000;
-export const CHAINSAW_DURATION_MS = 4500;
+// Nerfed Chainsaw Fever: shorter, earned only at 100% Fever, NEVER adds time!
+export const CHAINSAW_DURATION_MS = 3200;
 export const COMBO_WINDOW_MS = 950;
 
 export function createInitialGameState(seed: number, startTimerRatio = 1): GameState {
@@ -18,6 +19,8 @@ export function createInitialGameState(seed: number, startTimerRatio = 1): GameS
       branch: gen.branch,
       hasCoin: gen.hasCoin,
       barkSeed: gen.barkSeed,
+      hp: gen.maxHp,
+      maxHp: gen.maxHp,
     });
     prevBranch = gen.branch;
   }
@@ -50,7 +53,7 @@ export function isChainsawActive(state: GameState, nowMs: number): boolean {
 }
 
 export function computeLevel(score: number): number {
-  return 1 + Math.floor(score / 20);
+  return 1 + Math.floor(score / 25);
 }
 
 export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutcome {
@@ -58,8 +61,11 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     return {
       state,
       choppedSegment: state.segments[0],
+      segmentBroken: false,
+      remainingHp: state.segments[0].hp,
       collectedCoin: false,
       shreddedBranch: false,
+      shreddedBranchSide: null,
       triggeredChainsaw: false,
       leveledUp: false,
       hitBranch: false,
@@ -81,15 +87,92 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         combo: 0,
       },
       choppedSegment: currentBottom,
+      segmentBroken: false,
+      remainingHp: currentBottom.hp,
       collectedCoin: false,
       shreddedBranch: false,
+      shreddedBranchSide: null,
       triggeredChainsaw: false,
       leveledUp: false,
       hitBranch: true,
     };
   }
 
-  // Chop succeeds: advance trunk stack and append next seeded segment
+  // Combo & Fever progression
+  const withinCombo = state.lastChopAtMs > 0 && nowMs - state.lastChopAtMs <= COMBO_WINDOW_MS;
+  const newCombo = withinCombo ? state.combo + 1 : 1;
+  const newMaxCombo = Math.max(state.maxCombo, newCombo);
+
+  // Damage dealt to bottom trunk segment (Chainsaw deals 2 hits at once!)
+  const damage = chainsawOn ? 2 : 1;
+  const remainingHp = Math.max(0, currentBottom.hp - damage);
+  const segmentBroken = remainingHp === 0;
+
+  // If Chainsaw hits a branch on current segment, snap it off right away!
+  const snappedCurrentBranch = chainsawOn && currentBottom.branch === side;
+
+  if (!segmentBroken) {
+    // Tough multi-hit log (2x..10x) chipped but not broken yet!
+    const updatedBottom: TrunkSegment = {
+      ...currentBottom,
+      hp: remainingHp,
+      branch: snappedCurrentBranch ? 'none' : currentBottom.branch,
+    };
+    const nextSegments = [updatedBottom, ...state.segments.slice(1)];
+    const scoreDelta = chainsawOn ? 2 : 1;
+    const newScore = state.score + scoreDelta;
+    const newLevel = computeLevel(newScore);
+    const leveledUp = newLevel > state.level;
+
+    let nextFever = chainsawOn
+      ? state.feverCharge
+      : Math.min(100, state.feverCharge + 4 + (newCombo >= 10 ? 1 : 0));
+    let nextChainsawUntil = state.chainsawUntilMs;
+    let triggeredChainsaw = false;
+    let nextActivations = state.chainsawActivations;
+
+    if (!chainsawOn && nextFever >= 100) {
+      nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
+      nextFever = 100;
+      triggeredChainsaw = true;
+      nextActivations += 1;
+    }
+
+    // NERF: Chainsaw Overdrive adds ZERO time! Normal hits on tough logs give moderate time.
+    const timerGain = chainsawOn ? 0 : Math.max(115, 225 - (newLevel - 1) * 7);
+    const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + timerGain);
+
+    return {
+      state: {
+        ...state,
+        started: true,
+        playerSide: side,
+        segments: nextSegments,
+        score: newScore,
+        level: newLevel,
+        combo: newCombo,
+        maxCombo: newMaxCombo,
+        coinsEarned: state.coinsEarned + (snappedCurrentBranch ? 1 : 0),
+        feverCharge: nextFever,
+        chainsawUntilMs: nextChainsawUntil,
+        lastChopAtMs: nowMs,
+        timerMs: nextTimerMs,
+        totalChops: state.totalChops + 1,
+        chainsawActivations: nextActivations,
+      },
+      choppedSegment: updatedBottom,
+      segmentBroken: false,
+      remainingHp,
+      collectedCoin: snappedCurrentBranch,
+      shreddedBranch: snappedCurrentBranch,
+      shreddedBranchSide: snappedCurrentBranch ? side : null,
+      triggeredChainsaw,
+      leveledUp,
+      hitBranch: false,
+    };
+  }
+
+  // Segment completely chopped through -> eject log & drop trunk stack!
   const nextTopPrev = state.segments[state.segments.length - 1].branch;
   const nextGen = generateSegmentForIndex(state.seed, state.nextSegmentIndex, nextTopPrev);
   const appended: TrunkSegment = {
@@ -97,39 +180,48 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     branch: nextGen.branch,
     hasCoin: nextGen.hasCoin,
     barkSeed: nextGen.barkSeed,
+    hp: nextGen.maxHp,
+    maxHp: nextGen.maxHp,
   };
-  const nextSegments = [...state.segments.slice(1), appended];
-  const newBottom = nextSegments[0];
+  let nextSegments = [...state.segments.slice(1), appended];
+  let newBottom = nextSegments[0];
 
-  // Combo & Fever progression
-  const withinCombo = state.lastChopAtMs > 0 && nowMs - state.lastChopAtMs <= COMBO_WINDOW_MS;
-  const newCombo = withinCombo ? state.combo + 1 : 1;
-  const newMaxCombo = Math.max(state.maxCombo, newCombo);
-
-  const shreddedBranch = chainsawOn && (currentBottom.branch === side || newBottom.branch === side);
-  const scoreDelta = (chainsawOn ? 2 : 1) + (shreddedBranch ? 1 : 0);
-  const newScore = state.score + scoreDelta;
-  const newLevel = computeLevel(newScore);
-  const leveledUp = newLevel > state.level;
-
-  const collectedCoin = currentBottom.hasCoin || shreddedBranch;
-  const coinDelta = (currentBottom.hasCoin ? 1 : 0) + (shreddedBranch ? 1 : 0);
-
-  let nextFever = chainsawOn ? 100 : Math.min(100, state.feverCharge + 5 + Math.min(4, Math.floor(newCombo / 5)));
+  // Check if Fever triggers right on this chop
+  let nextFever = chainsawOn
+    ? state.feverCharge
+    : Math.min(100, state.feverCharge + 4 + (newCombo >= 10 ? 1 : 0));
   let nextChainsawUntil = state.chainsawUntilMs;
   let triggeredChainsaw = false;
   let nextActivations = state.chainsawActivations;
 
-  // Trigger Chainsaw Overdrive when Fever hits 100% OR every even level-up (Lv 2, 4, 6...)!
-  if (!chainsawOn && (nextFever >= 100 || (leveledUp && newLevel % 2 === 0))) {
+  if (!chainsawOn && nextFever >= 100) {
     nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
     nextFever = 100;
     triggeredChainsaw = true;
     nextActivations += 1;
   }
 
-  // Check 2: After trunk slides down, does the new bottom segment hit the player?
   const chainsawNowActive = nowMs < nextChainsawUntil;
+  const snappedIncomingBranch = chainsawNowActive && newBottom.branch === side;
+  const shreddedBranch = snappedCurrentBranch || snappedIncomingBranch;
+  const shreddedBranchSide: Side | null = shreddedBranch ? side : null;
+
+  // If Chainsaw shreds the incoming branch on the dropped bottom segment, physically remove it!
+  if (snappedIncomingBranch) {
+    newBottom = { ...newBottom, branch: 'none' };
+    nextSegments = [newBottom, ...nextSegments.slice(1)];
+  }
+
+  const toughBonus = currentBottom.maxHp >= 3 ? 1 : 0;
+  const scoreDelta = (chainsawOn ? 2 : 1) + (shreddedBranch ? 1 : 0);
+  const newScore = state.score + scoreDelta;
+  const newLevel = computeLevel(newScore);
+  const leveledUp = newLevel > state.level;
+
+  const collectedCoin = currentBottom.hasCoin || shreddedBranch || toughBonus > 0;
+  const coinDelta = (currentBottom.hasCoin ? 1 : 0) + (shreddedBranch ? 1 : 0) + toughBonus;
+
+  // Check 2: After trunk drops, does the new bottom segment hit the player?
   if (newBottom.branch === side && !chainsawNowActive) {
     return {
       state: {
@@ -152,16 +244,19 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         deathReason: 'branch',
       },
       choppedSegment: currentBottom,
+      segmentBroken: true,
+      remainingHp: 0,
       collectedCoin,
       shreddedBranch,
+      shreddedBranchSide,
       triggeredChainsaw,
       leveledUp,
       hitBranch: true,
     };
   }
 
-  // Refill timer on successful chop (tapers gradually at higher levels)
-  const timerGain = Math.max(175, 390 - (newLevel - 1) * 14);
+  // NERF: During Chainsaw Overdrive, chopping adds ZERO timer refill!
+  const timerGain = chainsawOn ? 0 : Math.max(155, 345 - (newLevel - 1) * 13);
   const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + timerGain);
 
   return {
@@ -184,8 +279,11 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       chainsawActivations: nextActivations,
     },
     choppedSegment: currentBottom,
+    segmentBroken: true,
+    remainingHp: 0,
     collectedCoin,
     shreddedBranch,
+    shreddedBranchSide,
     triggeredChainsaw,
     leveledUp,
     hitBranch: false,
@@ -203,22 +301,14 @@ export function tickGameTimer(state: GameState, deltaMs: number, nowMs: number):
   if (chainsawOn) {
     const remainingRatio = Math.max(0, (state.chainsawUntilMs - nowMs) / CHAINSAW_DURATION_MS);
     nextFever = Math.round(remainingRatio * 100);
-    const boostedTimer = Math.min(state.maxTimerMs, state.timerMs + deltaMs * 0.45);
-    return {
-      ...state,
-      feverCharge: nextFever,
-      timerMs: boostedTimer,
-    };
-  }
-
-  // If chainsaw just ended, reset fever meter cleanly
-  if (state.chainsawUntilMs > 0 && nowMs >= state.chainsawUntilMs && state.feverCharge === 100) {
+  } else if (state.chainsawUntilMs > 0 && nowMs >= state.chainsawUntilMs && state.feverCharge > 0) {
     nextFever = 0;
   }
 
-  // Drain gets faster every level (and slightly faster as score climbs)
-  const drainRate = Math.min(3.3, 0.88 + (state.level - 1) * 0.16 + state.score * 0.0022);
-  const nextTimerMs = Math.max(0, state.timerMs - deltaMs * drainRate);
+  // NERF: Timer STILL drains during Chainsaw Overdrive (no free pause/refill!).
+  const baseDrain = Math.min(3.4, 0.92 + (state.level - 1) * 0.16 + state.score * 0.0022);
+  const effectiveDrain = chainsawOn ? baseDrain * 0.85 : baseDrain;
+  const nextTimerMs = Math.max(0, state.timerMs - deltaMs * effectiveDrain);
 
   if (nextTimerMs <= 0) {
     return {
