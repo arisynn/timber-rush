@@ -369,12 +369,11 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     };
   }
 
-  // Pure Fever: normal timer gain applies identically; extra break timer bonus only for x3..x10 (NOT x2!)
+  // Normal chop refill only; multi-hit logs already add time on each crack hit (no extra shatter time bonus)
   const baseTimerGain = Math.max(135, 355 - (newLevel - 1) * 15);
-  const toughTimerBonus = currentBottom.maxHp >= 3 ? 150 + currentBottom.maxHp * 42 : 0;
   const clockBonus = collectedPowerup === 'clock' ? 850 : 0;
   const levelUpBonus = leveledUp ? 420 : 0;
-  const totalTimerGain = baseTimerGain + toughTimerBonus + clockBonus + levelUpBonus;
+  const totalTimerGain = baseTimerGain + clockBonus + levelUpBonus;
   const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + totalTimerGain);
 
   return {

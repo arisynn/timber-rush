@@ -83,13 +83,11 @@ test('ARCADE GOLD sub-linear level scoring, tough log timer bonus, and level-up 
   assert.equal(hit1.pointsEarned, 1);
 
   const hit2 = applyChop(hit1.state, 'left', 1200);
-  const timerBeforeShatter = hit2.state.timerMs;
   const hit3 = applyChop(hit2.state, 'left', 1400);
   assert.equal(hit3.segmentBroken, true);
-  // Lv.1 base (1) + tough ceil(3/2)=2 -> 3 pts + juicy timer bonus!
+  // Lv.1 base (1) + tough ceil(3/2)=2 -> 3 pts; normal Lv.1 timer refill (355ms, no extra shatter bonus)
   assert.equal(hit3.pointsEarned, 3);
-  assert.ok(hit3.timerBonusMs >= 450);
-  assert.ok(hit3.state.timerMs > timerBeforeShatter);
+  assert.equal(hit3.timerBonusMs, 355);
 
   // Advance across SEGMENTS_PER_LEVEL to verify Level 2 gives 2 base points + clears incoming branch
   let cur = createInitialGameState(5555);

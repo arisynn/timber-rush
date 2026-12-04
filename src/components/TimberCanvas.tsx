@@ -718,28 +718,17 @@ export function TimberCanvas({
       });
 
       if (chopFx.segment.maxHp >= 2) {
-        // Dramatic shatter burst & bonus time popup on tough log destruction!
-        shakeEndMsRef.current = now + 185;
-        for (let i = 0; i < 16; i++) {
+        // Shatter splinter burst on multi-hit log destruction
+        shakeEndMsRef.current = now + 150;
+        for (let i = 0; i < 14; i++) {
           particlesRef.current.push({
             x: cx + (Math.random() - 0.5) * 48,
             y: groundY - segH * 0.5 + (Math.random() - 0.5) * 26,
-            vx: (Math.random() - 0.5) * 420,
-            vy: -190 - Math.random() * 260,
-            size: 5 + Math.floor(Math.random() * 5),
+            vx: (Math.random() - 0.5) * 400,
+            vy: -180 - Math.random() * 240,
+            size: 5 + Math.floor(Math.random() * 4),
             color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f59e0b' : tree.woodCore,
-            life: 0.82,
-          });
-        }
-        if (chopFx.segment.maxHp >= 3) {
-          const bonusSec = (chopFx.timerBonusMs / 1000).toFixed(1);
-          popupsRef.current.push({
-            x: cx,
-            y: groundY - segH * 1.45,
-            text: `PECAH! +${bonusSec}s`,
-            color: '#34d399',
-            scale: 1.2,
-            life: 0.95,
+            life: 0.75,
           });
         }
       }

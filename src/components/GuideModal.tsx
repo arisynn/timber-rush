@@ -50,8 +50,8 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
                     <code>+5 pts</code> di Lv.11+. Tiap naik level memicu gelombang aman + bonus timer!
                   </li>
                   <li>
-                    <strong>Kayu Retak (×2–×10):</strong> Retakkan batang berlapis besi — memecahkan
-                    kayu <strong>×3–×10</strong> memberi <strong>bonus timer ekstra</strong> &amp; poin tambahan!
+                    <strong>Kayu Retak (×2–×10):</strong> Retakkan batang berlapis besi — tiap pukulan
+                    mengisi timer seperti biasa, dan memecahkannya memberi poin ekstra!
                   </li>
                   <li>
                     <strong>Chainsaw Fever &amp; Item:</strong> Saat Fever aktif, kapak berubah jadi
