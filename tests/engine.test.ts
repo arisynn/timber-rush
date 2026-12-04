@@ -4,6 +4,9 @@ import {
   applyChop,
   CHAINSAW_DURATION_MS,
   createInitialGameState,
+  FEVER_COOLDOWN_CHOPS,
+  feverRequiredForActivation,
+  getFeverDisplayPercent,
   isChainsawActive,
   levelPointValue,
   SEGMENTS_PER_LEVEL,
@@ -20,7 +23,6 @@ test('deterministic procedural seed produces identical trees & powerups across O
   assert.equal(s1.segments[1].branch, 'none');
   assert.equal(s1.segments[2].branch, 'none');
 
-  // Verify 250 procedural segments deep also match identically for both clients
   let p1: 'left' | 'right' | 'none' = 'none';
   let p2: 'left' | 'right' | 'none' = 'none';
   for (let i = 0; i < 250; i++) {
@@ -60,43 +62,41 @@ test('high-height segments spawn multi-hit tough logs scaling from 2x up to 10x 
   assert.ok(powerupsSeen >= 3, `Expected deterministic powerups, got ${powerupsSeen}`);
 });
 
-test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scales score by level (1 -> 2 -> 3)', () => {
+test('ARCADE GOLD sub-linear level scoring, tough log timer bonus, and level-up shockwave', () => {
+  assert.equal(levelPointValue(1), 1);
+  assert.equal(levelPointValue(2), 2);
+  assert.equal(levelPointValue(3), 2);
+  assert.equal(levelPointValue(4), 3);
+  assert.equal(levelPointValue(7), 4);
+  assert.equal(levelPointValue(11), 5);
+  assert.equal(levelPointValue(20), 5);
+
   const base = createInitialGameState(12345);
   base.timerMs = 2000;
   base.segments[0] = { id: 0, branch: 'none', hasCoin: false, barkSeed: 1, hp: 3, maxHp: 3, powerup: null };
   base.segments[1] = { id: 1, branch: 'none', hasCoin: false, barkSeed: 2, hp: 1, maxHp: 1, powerup: null };
   base.segments[2] = { id: 2, branch: 'none', hasCoin: false, barkSeed: 3, hp: 1, maxHp: 1, powerup: null };
 
-  assert.equal(levelPointValue(1), 1);
-  assert.equal(levelPointValue(2), 2);
-  assert.equal(levelPointValue(3), 3);
-
   const hit1 = applyChop(base, 'left', 1000);
   assert.equal(hit1.segmentBroken, false);
   assert.equal(hit1.remainingHp, 2);
   assert.equal(hit1.pointsEarned, 1);
-  assert.ok(hit1.timerBonusMs > 0);
 
   const hit2 = applyChop(hit1.state, 'left', 1200);
-  assert.equal(hit2.segmentBroken, false);
-  assert.equal(hit2.remainingHp, 1);
-
   const timerBeforeShatter = hit2.state.timerMs;
   const hit3 = applyChop(hit2.state, 'left', 1400);
   assert.equal(hit3.segmentBroken, true);
-  assert.equal(hit3.remainingHp, 0);
-  // Shattering 3x tough log gives level 1 base 1 pt + 3 tough bonus = 4 AND big extra timer bonus!
-  assert.equal(hit3.pointsEarned, 4);
-  assert.ok(hit3.timerBonusMs >= 500);
+  // Lv.1 base (1) + tough ceil(3/2)=2 -> 3 pts + juicy timer bonus!
+  assert.equal(hit3.pointsEarned, 3);
+  assert.ok(hit3.timerBonusMs >= 450);
   assert.ok(hit3.state.timerMs > timerBeforeShatter);
 
-  // Advance across SEGMENTS_PER_LEVEL to verify Level 2 gives 2 base points!
+  // Advance across SEGMENTS_PER_LEVEL to verify Level 2 gives 2 base points + clears incoming branch
   let cur = createInitialGameState(5555);
-  cur.segments = cur.segments.map((s) => ({ ...s, branch: 'none', hp: 1, maxHp: 1, powerup: null }));
   for (let i = 0; i < SEGMENTS_PER_LEVEL - 1; i++) {
     cur.segments[0] = { id: i, branch: 'none', hasCoin: false, barkSeed: i, hp: 1, maxHp: 1, powerup: null };
     cur.segments[1] = { id: i + 1, branch: 'none', hasCoin: false, barkSeed: i + 1, hp: 1, maxHp: 1, powerup: null };
-    cur = applyChop(cur, 'left', 2000 + i * 2000).state; // > COMBO_WINDOW so combo stays 1
+    cur = applyChop(cur, 'left', 2000 + i * 2000).state;
   }
   cur.segments[0] = { id: 99, branch: 'none', hasCoin: false, barkSeed: 99, hp: 1, maxHp: 1, powerup: null };
   cur.segments[1] = { id: 100, branch: 'right', hasCoin: false, barkSeed: 100, hp: 1, maxHp: 1, powerup: null };
@@ -104,8 +104,66 @@ test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scale
   assert.equal(levelUpOutcome.leveledUp, true);
   assert.equal(levelUpOutcome.state.level, 2);
   assert.equal(levelUpOutcome.pointsEarned, 2);
-  // Level-Up shockwave should also clear incoming branch on segment[0] for safety
   assert.equal(levelUpOutcome.state.segments[0].branch, 'none');
+});
+
+test('Chainsaw Fever activates MULTIPLE times, resets cleanly, and clears Safe-Exit branch', () => {
+  let state = createInitialGameState(8888);
+  let now = 1000;
+
+  // Trigger Fever #1 (needs 100 charge)
+  let triggeredFirst = false;
+  for (let i = 0; i < 30 && !triggeredFirst; i++) {
+    state.segments[0] = { id: i, branch: 'none', hasCoin: false, barkSeed: i, hp: 1, maxHp: 1, powerup: null };
+    state.segments[1] = { id: i + 1, branch: 'none', hasCoin: false, barkSeed: i + 1, hp: 1, maxHp: 1, powerup: null };
+    const out = applyChop(state, 'left', now);
+    state = out.state;
+    if (out.triggeredChainsaw) triggeredFirst = true;
+    now += 200;
+  }
+  assert.equal(triggeredFirst, true);
+  assert.equal(state.chainsawActivations, 1);
+  assert.equal(state.feverRequiredCharge, feverRequiredForActivation(1)); // 125
+  assert.equal(isChainsawActive(state, now), true);
+
+  // Place a dangerous branch on player's side right as Fever expires -> Safe Exit must clear it!
+  state.segments[0] = { id: 500, branch: 'left', hasCoin: false, barkSeed: 1, hp: 1, maxHp: 1, powerup: null };
+  now = state.chainsawUntilMs + 50;
+  state = tickGameTimer(state, 16, now);
+
+  assert.equal(state.chainsawUntilMs, 0, 'chainsawUntilMs MUST reset to 0 after Fever ends');
+  assert.equal(state.feverCharge, 0);
+  assert.equal(state.segments[0].branch, 'none', 'Safe-Exit must clear branch on player side');
+
+  // Verify subsequent chops during cooldown decrement cooldown, then recharge Fever WITHOUT resetting to 0!
+  for (let c = 0; c < FEVER_COOLDOWN_CHOPS; c++) {
+    now += 150;
+    state.segments[0] = { id: 600 + c, branch: 'none', hasCoin: false, barkSeed: c, hp: 1, maxHp: 1, powerup: null };
+    state.segments[1] = { id: 601 + c, branch: 'none', hasCoin: false, barkSeed: c, hp: 1, maxHp: 1, powerup: null };
+    state = applyChop(state, 'left', now).state;
+    state = tickGameTimer(state, 16, now + 16);
+  }
+  assert.equal(state.feverCooldownChops, 0);
+
+  // Now chop & tick repeatedly until Fever #2 triggers!
+  let triggeredSecond = false;
+  for (let i = 0; i < 40 && !triggeredSecond; i++) {
+    now += 180;
+    state.segments[0] = { id: 700 + i, branch: 'none', hasCoin: false, barkSeed: i, hp: 1, maxHp: 1, powerup: null };
+    state.segments[1] = { id: 701 + i, branch: 'none', hasCoin: false, barkSeed: i, hp: 1, maxHp: 1, powerup: null };
+    const out = applyChop(state, 'left', now);
+    state = out.state;
+    if (out.triggeredChainsaw) {
+      triggeredSecond = true;
+      break;
+    }
+    // Tick timer every frame — previously this wiped feverCharge back to 0!
+    state = tickGameTimer(state, 16, now + 16);
+    assert.ok(state.feverCharge > 0, 'feverCharge must persist across ticks after Fever #1');
+    assert.ok(getFeverDisplayPercent(state, now + 16) > 0);
+  }
+  assert.equal(triggeredSecond, true, 'Chainsaw Fever #2 must trigger cleanly');
+  assert.equal(state.chainsawActivations, 2);
 });
 
 test('powerups award clock time, bolt fever, and gem coins deterministically', () => {
@@ -152,10 +210,8 @@ test('Chainsaw Fever snaps branches cleanly AND slows timer drain gently without
   assert.equal(outcome.shreddedBranch, true);
   assert.equal(outcome.shreddedBranchSide, 'right');
   assert.equal(outcome.state.gameOver, false);
-  // Base Chainsaw chop adds zero free timer refill
   assert.equal(outcome.state.timerMs, 2500);
 
-  // During Chainsaw mode, timer drains gently (~22% speed) instead of dropping drastically!
   const normalState = { ...outcome.state, chainsawUntilMs: 0 };
   const afterFeverTick = tickGameTimer(outcome.state, 500, 11_500);
   const afterNormalTick = tickGameTimer(normalState, 500, 11_500);

@@ -46,17 +46,17 @@ export function GuideModal({ open, onClose }: GuideModalProps) {
                 <div className="pixel-label">MEKANIK TIMBER RUSH</div>
                 <ul className="guide-list">
                   <li>
-                    <strong>Poin &amp; Level:</strong> Lv.1 = <code>+1 pt</code>/kayu, naik ke Lv.2 jadi{' '}
-                    <code>+2 pts</code>, Lv.3 jadi <code>+3 pts</code>, dst. Naik level memberi gelombang aman + bonus timer!
+                    <strong>Poin &amp; Level:</strong> Lv.1 = <code>+1 pt</code>/kayu, naik bertahap hingga{' '}
+                    <code>+5 pts</code> di Lv.11+. Tiap naik level memicu gelombang aman + bonus timer!
                   </li>
                   <li>
                     <strong>Kayu Retak (×2–×10):</strong> Retakkan batang berlapis besi — memecahkannya
                     memberi <strong>bonus timer besar</strong> &amp; poin ekstra!
                   </li>
                   <li>
-                    <strong>Chainsaw Fever &amp; Item:</strong> Tangkap <em>Chrono (+Waktu)</em>,{' '}
-                    <em>Bolt (+25% Fever)</em>, dan <em>Gem (+3 Koin)</em>. Saat Chainsaw Fever aktif, timer
-                    melambat drastis agar lebih adil!
+                    <strong>Chainsaw Fever &amp; Item:</strong> Fever bisa aktif berkali-kali dengan{' '}
+                    <em>Safe Exit</em> anti-jebakan saat selesai. Tangkap <em>Chrono (+Waktu)</em>,{' '}
+                    <em>Bolt (+25 Fever)</em>, dan <em>Gem (+3 Koin)</em>!
                   </li>
                 </ul>
               </div>

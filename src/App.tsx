@@ -6,7 +6,13 @@ import { OnlineLobbyModal } from './components/OnlineLobbyModal.tsx';
 import { ShopModal } from './components/ShopModal.tsx';
 import { type ChopFxEvent, TimberCanvas } from './components/TimberCanvas.tsx';
 import { getPlayerSkin, getTreeSkin } from './game/cosmetics.js';
-import { applyChop, createInitialGameState, isChainsawActive, tickGameTimer } from './game/engine.js';
+import {
+  applyChop,
+  createInitialGameState,
+  getFeverDisplayPercent,
+  isChainsawActive,
+  tickGameTimer,
+} from './game/engine.js';
 import { sfx } from './game/sound.js';
 import type {
   GameMode,
@@ -925,8 +931,11 @@ export function App() {
     }
   };
 
+  const nowUiMs = Date.now();
   const timerPct = Math.max(0, Math.min(100, (gameState.timerMs / gameState.maxTimerMs) * 100));
-  const chainsawOn = isChainsawActive(gameState, Date.now());
+  const chainsawOn = isChainsawActive(gameState, nowUiMs);
+  const feverPct = getFeverDisplayPercent(gameState, nowUiMs);
+  const feverCooling = !chainsawOn && (gameState.feverCooldownChops ?? 0) > 0;
 
   const duelResultLabel = useMemo(() => {
     if (mode !== 'online' || !activeRoom || !myRole) return null;
@@ -1206,12 +1215,14 @@ export function App() {
               <div className="fever-frame">
                 <div
                   className={`fever-fill ${chainsawOn ? 'active' : ''}`}
-                  style={{ width: `${gameState.feverCharge}%` }}
+                  style={{ width: `${feverPct}%` }}
                 />
                 <span className="fever-label">
                   {chainsawOn
                     ? 'CHAINSAW FEVER · SNAP!'
-                    : `CHAINSAW FEVER ${gameState.feverCharge}%`}
+                    : feverCooling
+                      ? `FEVER COOLDOWN (${gameState.feverCooldownChops})`
+                      : `CHAINSAW FEVER ${feverPct}%`}
                 </span>
               </div>
             </div>

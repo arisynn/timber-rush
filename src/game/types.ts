@@ -26,7 +26,9 @@ export interface GameState {
   combo: number;
   maxCombo: number;
   coinsEarned: number;
-  feverCharge: number; // 0..100
+  feverCharge: number; // 0..feverRequiredCharge (or 0..100 countdown % while active)
+  feverRequiredCharge?: number;
+  feverCooldownChops?: number;
   chainsawUntilMs: number;
   lastChopAtMs: number;
   timerMs: number;

@@ -3,15 +3,41 @@ import type { ChopOutcome, GameState, PowerupType, Side, TrunkSegment } from './
 
 export const VISIBLE_SEGMENTS = 14;
 export const MAX_TIMER_MS = 6000;
-export const CHAINSAW_DURATION_MS = 3400;
+export const CHAINSAW_DURATION_MS = 2800;
 export const COMBO_WINDOW_MS = 1050;
-export const SEGMENTS_PER_LEVEL = 20;
+export const SEGMENTS_PER_LEVEL = 22;
+export const FEVER_COOLDOWN_CHOPS = 5;
 
 /**
- * Points per broken trunk start at 1 on Level 1, 2 on Level 2, 3 on Level 3, etc.
+ * Progressive Fever charge threshold (100 -> 125 -> 150 -> ... -> 225) so Fever
+ * triggers repeatedly without creating permanent god-mode uptime.
+ */
+export function feverRequiredForActivation(activations: number): number {
+  return Math.min(225, 100 + Math.max(0, activations) * 25);
+}
+
+/**
+ * Returns 0..100 percentage for the Chainsaw Fever HUD bar (whether charging or draining).
+ */
+export function getFeverDisplayPercent(state: GameState, nowMs: number): number {
+  if (isChainsawActive(state, nowMs)) {
+    return Math.max(0, Math.min(100, Math.round(state.feverCharge)));
+  }
+  const req = state.feverRequiredCharge ?? feverRequiredForActivation(state.chainsawActivations);
+  if (req <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((state.feverCharge / req) * 100)));
+}
+
+/**
+ * Sub-linear ARCADE GOLD score per broken trunk:
+ * Lv.1 = 1, Lv.2-3 = 2, Lv.4-6 = 3, Lv.7-10 = 4, Lv.11+ = 5.
  */
 export function levelPointValue(level: number): number {
-  return Math.max(1, level);
+  if (level <= 1) return 1;
+  if (level <= 3) return 2;
+  if (level <= 6) return 3;
+  if (level <= 10) return 4;
+  return 5;
 }
 
 export function computeLevel(segmentsBroken: number): number {
@@ -48,6 +74,8 @@ export function createInitialGameState(seed: number, startTimerRatio = 1): GameS
     maxCombo: 0,
     coinsEarned: 0,
     feverCharge: 0,
+    feverRequiredCharge: feverRequiredForActivation(0),
+    feverCooldownChops: 0,
     chainsawUntilMs: 0,
     lastChopAtMs: 0,
     timerMs: Math.round(MAX_TIMER_MS * startTimerRatio),
@@ -84,15 +112,30 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     };
   }
 
-  const chainsawOn = isChainsawActive(state, nowMs);
-  const currentBottom = state.segments[0];
+  // Handle stale expired chainsawUntilMs defensively even if chop lands before RAF tick
+  const chainsawWasExpired = state.chainsawUntilMs > 0 && nowMs >= state.chainsawUntilMs;
+  const effectiveChainsawUntil = chainsawWasExpired ? 0 : state.chainsawUntilMs;
+  const baseFeverCharge = chainsawWasExpired ? 0 : state.feverCharge;
+  const chainsawOn = nowMs < effectiveChainsawUntil;
+
+  let workingSegments = state.segments;
+  if (chainsawWasExpired && workingSegments[0].branch === state.playerSide) {
+    workingSegments = [{ ...workingSegments[0], branch: 'none' }, ...workingSegments.slice(1)];
+  }
+
+  const currentBottom = workingSegments[0];
   const brokenSoFar = state.segmentsBroken ?? Math.floor(state.totalChops);
+  const currentCooldown = state.feverCooldownChops ?? 0;
+  const currentReq = state.feverRequiredCharge ?? feverRequiredForActivation(state.chainsawActivations);
 
   // Check 1: Does current bottom segment already have a branch on the side the player moved to?
   if (currentBottom.branch === side && !chainsawOn) {
     return {
       state: {
         ...state,
+        segments: workingSegments,
+        chainsawUntilMs: effectiveChainsawUntil,
+        feverCharge: baseFeverCharge,
         started: true,
         playerSide: side,
         gameOver: true,
@@ -134,26 +177,35 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       hp: remainingHp,
       branch: snappedCurrentBranch ? 'none' : currentBottom.branch,
     };
-    const nextSegments = [updatedBottom, ...state.segments.slice(1)];
+    const nextSegments = [updatedBottom, ...workingSegments.slice(1)];
     const chipPoints = chainsawOn ? 2 : 1;
     const newScore = state.score + chipPoints;
 
-    let nextFever = chainsawOn
-      ? state.feverCharge
-      : Math.min(100, state.feverCharge + 4 + (newCombo >= 10 ? 1 : 0));
-    let nextChainsawUntil = state.chainsawUntilMs;
+    let nextFever = baseFeverCharge;
+    let nextCooldown = currentCooldown;
+    let nextChainsawUntil = effectiveChainsawUntil;
     let triggeredChainsaw = false;
     let nextActivations = state.chainsawActivations;
+    let nextReq = currentReq;
 
-    if (!chainsawOn && nextFever >= 100) {
-      nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
-      nextFever = 100;
-      triggeredChainsaw = true;
-      nextActivations += 1;
+    if (!chainsawOn) {
+      if (nextCooldown > 0) {
+        nextCooldown -= 1;
+      } else {
+        nextFever = Math.min(nextReq, nextFever + 3 + (newCombo >= 10 ? 1 : 0));
+      }
+      if (nextFever >= nextReq) {
+        nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
+        nextFever = 100;
+        triggeredChainsaw = true;
+        nextActivations += 1;
+        nextCooldown = FEVER_COOLDOWN_CHOPS;
+        nextReq = feverRequiredForActivation(nextActivations);
+      }
     }
 
-    // Normal chip hits on tough armored logs steady the timer; Chainsaw adds 0 base time.
-    const timerGain = chainsawOn ? 0 : Math.max(135, 240 - (state.level - 1) * 5);
+    // Normal chip hits steady the timer; Chainsaw adds 0 base time.
+    const timerGain = chainsawOn ? 0 : Math.max(105, 225 - (state.level - 1) * 8);
     const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + timerGain);
 
     return {
@@ -167,6 +219,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         maxCombo: newMaxCombo,
         coinsEarned: state.coinsEarned + (snappedCurrentBranch ? 1 : 0),
         feverCharge: nextFever,
+        feverRequiredCharge: nextReq,
+        feverCooldownChops: nextCooldown,
         chainsawUntilMs: nextChainsawUntil,
         lastChopAtMs: nowMs,
         timerMs: nextTimerMs,
@@ -190,7 +244,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
   }
 
   // Segment completely chopped through -> eject log & drop trunk stack!
-  const nextTopPrev = state.segments[state.segments.length - 1].branch;
+  const nextTopPrev = workingSegments[workingSegments.length - 1].branch;
   const nextGen = generateSegmentForIndex(state.seed, state.nextSegmentIndex, nextTopPrev);
   const appended: TrunkSegment = {
     id: state.nextSegmentIndex,
@@ -201,7 +255,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     maxHp: nextGen.maxHp,
     powerup: nextGen.powerup,
   };
-  let nextSegments = [...state.segments.slice(1), appended];
+  let nextSegments = [...workingSegments.slice(1), appended];
   let newBottom = nextSegments[0];
 
   const newBrokenCount = brokenSoFar + 1;
@@ -212,18 +266,31 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
   const collectedPowerup: PowerupType = currentBottom.powerup ?? null;
   const boltFeverGain = collectedPowerup === 'bolt' ? 25 : 0;
 
-  let nextFever = chainsawOn
-    ? state.feverCharge
-    : Math.min(100, state.feverCharge + 5 + (newCombo >= 10 ? 1 : 0) + boltFeverGain);
-  let nextChainsawUntil = state.chainsawUntilMs;
+  let nextFever = baseFeverCharge;
+  let nextCooldown = currentCooldown;
+  let nextChainsawUntil = effectiveChainsawUntil;
   let triggeredChainsaw = false;
   let nextActivations = state.chainsawActivations;
+  let nextReq = currentReq;
 
-  if (!chainsawOn && nextFever >= 100) {
-    nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
-    nextFever = 100;
-    triggeredChainsaw = true;
-    nextActivations += 1;
+  if (!chainsawOn) {
+    if (nextCooldown > 0) {
+      nextCooldown -= 1;
+      if (boltFeverGain > 0) {
+        nextFever = Math.min(nextReq, nextFever + boltFeverGain);
+      }
+    } else {
+      nextFever = Math.min(nextReq, nextFever + 4 + (newCombo >= 10 ? 1 : 0) + boltFeverGain);
+    }
+
+    if (nextFever >= nextReq) {
+      nextChainsawUntil = nowMs + CHAINSAW_DURATION_MS;
+      nextFever = 100;
+      triggeredChainsaw = true;
+      nextActivations += 1;
+      nextCooldown = FEVER_COOLDOWN_CHOPS;
+      nextReq = feverRequiredForActivation(nextActivations);
+    }
   }
 
   const chainsawNowActive = nowMs < nextChainsawUntil;
@@ -242,9 +309,9 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     nextSegments = [newBottom, ...nextSegments.slice(1)];
   }
 
-  const baseLogPoints = levelPointValue(newLevel) * (chainsawOn ? 2 : 1);
+  const baseLogPoints = levelPointValue(newLevel) + (chainsawOn ? 1 : 0);
   const comboBonus = newCombo >= 15 ? 1 : 0;
-  const toughScoreBonus = currentBottom.maxHp >= 2 ? currentBottom.maxHp : 0;
+  const toughScoreBonus = currentBottom.maxHp >= 2 ? Math.min(5, Math.ceil(currentBottom.maxHp / 2)) : 0;
   const powerScoreBonus =
     collectedPowerup === 'gem'
       ? 5
@@ -280,6 +347,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
         maxCombo: newMaxCombo,
         coinsEarned: state.coinsEarned + coinDelta,
         feverCharge: nextFever,
+        feverRequiredCharge: nextReq,
+        feverCooldownChops: nextCooldown,
         chainsawUntilMs: nextChainsawUntil,
         lastChopAtMs: nowMs,
         totalChops: state.totalChops + 1,
@@ -303,14 +372,11 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     };
   }
 
-  // Timer gain calculation:
-  // - Base normal chop refill (0 during Chainsaw Fever so Fever itself stays balanced)
-  // - Breaking tough multi-hit logs (2x..10x) explicitly restores bonus time!
-  // - Chrono Leaf ('clock') & Level Up also award clean bonus time!
-  const baseTimerGain = chainsawOn ? 0 : Math.max(185, 360 - (newLevel - 1) * 10);
-  const toughTimerBonus = currentBottom.maxHp >= 2 ? 180 + currentBottom.maxHp * 55 : 0;
-  const clockBonus = collectedPowerup === 'clock' ? 950 : 0;
-  const levelUpBonus = leveledUp ? 500 : 0;
+  // ARCADE GOLD Timer gain calculation:
+  const baseTimerGain = chainsawOn ? 0 : Math.max(135, 355 - (newLevel - 1) * 15);
+  const toughTimerBonus = currentBottom.maxHp >= 2 ? 150 + currentBottom.maxHp * 42 : 0;
+  const clockBonus = collectedPowerup === 'clock' ? 850 : 0;
+  const levelUpBonus = leveledUp ? 420 : 0;
   const totalTimerGain = baseTimerGain + toughTimerBonus + clockBonus + levelUpBonus;
   const nextTimerMs = Math.min(state.maxTimerMs, state.timerMs + totalTimerGain);
 
@@ -327,6 +393,8 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       maxCombo: newMaxCombo,
       coinsEarned: state.coinsEarned + coinDelta,
       feverCharge: nextFever,
+      feverRequiredCharge: nextReq,
+      feverCooldownChops: nextCooldown,
       chainsawUntilMs: nextChainsawUntil,
       lastChopAtMs: nowMs,
       timerMs: nextTimerMs,
@@ -356,24 +424,34 @@ export function tickGameTimer(state: GameState, deltaMs: number, nowMs: number):
 
   const chainsawOn = isChainsawActive(state, nowMs);
   let nextFever = state.feverCharge;
+  let nextChainsawUntil = state.chainsawUntilMs;
+  let nextSegments = state.segments;
 
   if (chainsawOn) {
     const remainingRatio = Math.max(0, (state.chainsawUntilMs - nowMs) / CHAINSAW_DURATION_MS);
     nextFever = Math.round(remainingRatio * 100);
-  } else if (state.chainsawUntilMs > 0 && nowMs >= state.chainsawUntilMs && state.feverCharge > 0) {
+  } else if (state.chainsawUntilMs > 0 && nowMs >= state.chainsawUntilMs) {
+    // BUGFIX: Reset chainsawUntilMs to 0 so Fever can recharge & activate repeatedly!
     nextFever = 0;
+    nextChainsawUntil = 0;
+    // Fever Safe-Exit: clear any branch on the player's side of the bottom trunk so exit is fair!
+    if (state.segments[0]?.branch === state.playerSide) {
+      nextSegments = [{ ...state.segments[0], branch: 'none' }, ...state.segments.slice(1)];
+    }
   }
 
-  // Smooth readable drain curve, slowed down to 22% gentle tension during Chainsaw Fever!
-  const baseDrain = Math.min(2.15, 0.70 + (state.level - 1) * 0.085);
-  const effectiveDrain = chainsawOn ? baseDrain * 0.22 : baseDrain;
+  // ARCADE GOLD smooth drain curve with real endgame urgency & gentle 35% Fever drain!
+  const baseDrain = Math.min(3.15, 0.72 + (state.level - 1) * 0.135);
+  const effectiveDrain = chainsawOn ? baseDrain * 0.35 : baseDrain;
   const nextTimerMs = Math.max(0, state.timerMs - deltaMs * effectiveDrain);
 
   if (nextTimerMs <= 0) {
     return {
       ...state,
+      segments: nextSegments,
       timerMs: 0,
       feverCharge: nextFever,
+      chainsawUntilMs: nextChainsawUntil,
       combo: 0,
       gameOver: true,
       deathReason: 'timeout',
@@ -382,7 +460,9 @@ export function tickGameTimer(state: GameState, deltaMs: number, nowMs: number):
 
   return {
     ...state,
+    segments: nextSegments,
     timerMs: nextTimerMs,
     feverCharge: nextFever,
+    chainsawUntilMs: nextChainsawUntil,
   };
 }
