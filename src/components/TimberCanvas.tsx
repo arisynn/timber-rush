@@ -731,15 +731,17 @@ export function TimberCanvas({
             life: 0.82,
           });
         }
-        const bonusSec = (chopFx.timerBonusMs / 1000).toFixed(1);
-        popupsRef.current.push({
-          x: cx,
-          y: groundY - segH * 1.45,
-          text: `PECAH! +${bonusSec}s`,
-          color: '#34d399',
-          scale: 1.2,
-          life: 0.95,
-        });
+        if (chopFx.segment.maxHp >= 3) {
+          const bonusSec = (chopFx.timerBonusMs / 1000).toFixed(1);
+          popupsRef.current.push({
+            x: cx,
+            y: groundY - segH * 1.45,
+            text: `PECAH! +${bonusSec}s`,
+            color: '#34d399',
+            scale: 1.2,
+            life: 0.95,
+          });
+        }
       }
     } else if (!chopFx.hitBranch) {
       // Tough multi-hit log cracked — micro bounce + golden crack sparks!

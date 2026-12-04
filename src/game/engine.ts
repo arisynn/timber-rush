@@ -369,9 +369,9 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     };
   }
 
-  // Pure Fever: normal timer gain applies identically (no timer cheat, no sudden drop)
+  // Pure Fever: normal timer gain applies identically; extra break timer bonus only for x3..x10 (NOT x2!)
   const baseTimerGain = Math.max(135, 355 - (newLevel - 1) * 15);
-  const toughTimerBonus = currentBottom.maxHp >= 2 ? 150 + currentBottom.maxHp * 42 : 0;
+  const toughTimerBonus = currentBottom.maxHp >= 3 ? 150 + currentBottom.maxHp * 42 : 0;
   const clockBonus = collectedPowerup === 'clock' ? 850 : 0;
   const levelUpBonus = leveledUp ? 420 : 0;
   const totalTimerGain = baseTimerGain + toughTimerBonus + clockBonus + levelUpBonus;

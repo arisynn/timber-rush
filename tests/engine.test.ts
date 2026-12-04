@@ -215,6 +215,8 @@ test('Pure Chainsaw Fever only grants fast 2x chop (slices x2 in 1 hit) and bran
   // No extra Fever score/coin inflation: same base Lv.1 (1) + tough ceil(2/2) (1) = 2 pts, 0 coins!
   assert.equal(outcome.pointsEarned, 2);
   assert.equal(outcome.state.coinsEarned, 0);
+  // x2 tough log must NOT award extra toughTimerBonus (only base Lv.1 timer gain = 355ms)
+  assert.equal(outcome.timerBonusMs, 355);
 
   // Normal timer drain applies identically during Fever (no timer slow-mo gimmick)
   const normalState = { ...outcome.state, chainsawUntilMs: 0 };
