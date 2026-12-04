@@ -41,12 +41,24 @@ export function LeaderboardModal({ open, myProfileId, onClose }: LeaderboardModa
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <div>
+          <div className="modal-header-title">
             <h2 className="pixel-title">TOP LUMBERJACKS</h2>
             <p className="modal-sub">Peringkat High Score &amp; Kemenangan Duel Online</p>
           </div>
-          <span className="online-badge">GLOBAL</span>
+          <div className="modal-header-actions">
+            <span className="online-badge">GLOBAL</span>
+            <button
+              type="button"
+              className="modal-close-btn"
+              aria-label="Tutup"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
         </div>
+
+        <div className="modal-scroll-body">
 
         {loading ? (
           <div className="rooms-empty">Memuat peringkat...</div>
@@ -81,10 +93,6 @@ export function LeaderboardModal({ open, myProfileId, onClose }: LeaderboardModa
           </div>
         )}
 
-        <div className="modal-footer">
-          <button type="button" className="pixel-btn btn-wood" onClick={onClose}>
-            TUTUP
-          </button>
         </div>
       </motion.div>
     </div>

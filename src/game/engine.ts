@@ -1,7 +1,7 @@
 import { generateSegmentForIndex } from './rng.js';
 import type { ChopOutcome, GameState, Side, TrunkSegment } from './types.js';
 
-export const VISIBLE_SEGMENTS = 10;
+export const VISIBLE_SEGMENTS = 14;
 export const MAX_TIMER_MS = 5000;
 // Nerfed Chainsaw Fever: shorter, earned only at 100% Fever, NEVER adds time!
 export const CHAINSAW_DURATION_MS = 3200;

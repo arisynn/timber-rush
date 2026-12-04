@@ -55,15 +55,27 @@ export function ShopModal({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
-              <div>
+              <div className="modal-header-title">
                 <h2 className="pixel-title">SKINS &amp; WORLD TREES</h2>
                 <p className="modal-sub">Koleksi penebang &amp; spesies pohon dunia</p>
               </div>
-              <div className="coin-pill">
-                <span className="coin-dot" />
-                <span>{coins}</span>
+              <div className="modal-header-actions">
+                <div className="coin-pill">
+                  <span className="coin-dot" />
+                  <span>{coins}</span>
+                </div>
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  aria-label="Tutup"
+                  onClick={onClose}
+                >
+                  ✕
+                </button>
               </div>
             </div>
+
+            <div className="modal-scroll-body">
 
             <div className="modal-tabs">
               <button
@@ -186,10 +198,6 @@ export function ShopModal({
                   })}
             </div>
 
-            <div className="modal-footer">
-              <button type="button" className="pixel-btn btn-wood" onClick={onClose}>
-                TUTUP
-              </button>
             </div>
           </motion.div>
         </motion.div>

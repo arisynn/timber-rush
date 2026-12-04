@@ -857,11 +857,13 @@ export function TimberCanvas({
       dropOffsetRef.current = Math.max(0, dropOffsetRef.current - dt * segH * 15);
       scorePopScaleRef.current = Math.max(1, scorePopScaleRef.current - dt * 2.8);
 
-      // 2. Trunk Stack (top down to bottom)
+      // 2. Trunk Stack (top down to bottom, always extending past top of screen!)
+      let topMostY = groundY;
       for (let i = state.segments.length - 1; i >= 0; i--) {
         const seg = state.segments[i];
         const sy = Math.round(groundY - (i + 1) * segH - dropOffsetRef.current);
-        if (sy + segH < -30) continue;
+        topMostY = Math.min(topMostY, sy);
+        if (sy + segH < -40) continue;
         drawTrunkSegment(
           ctx,
           trunkX,
@@ -874,6 +876,20 @@ export function TimberCanvas({
           state.playerSide,
           now,
         );
+      }
+      // Guarantee trunk extends past top edge even on ultra-tall screens
+      if (topMostY > -20) {
+        const extH = topMostY + 24;
+        ctx.fillStyle = '#1b1410';
+        ctx.fillRect(trunkX - 3, -24, segW + 6, extH);
+        ctx.fillStyle = tree.barkDark;
+        ctx.fillRect(trunkX, -24, segW, extH);
+        ctx.fillStyle = tree.barkMidDark;
+        ctx.fillRect(trunkX + 4, -24, segW - 10, extH);
+        ctx.fillStyle = tree.barkBase;
+        ctx.fillRect(trunkX + 8, -24, segW - 22, extH);
+        ctx.fillStyle = tree.barkLight;
+        ctx.fillRect(trunkX + 14, -24, Math.round(segW * 0.24), extH);
       }
 
       // 3. 3D-Style Flying Cut Log Discs (oval wood rings + bark rim!)

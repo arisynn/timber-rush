@@ -73,12 +73,24 @@ export function OnlineLobbyModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <div>
+          <div className="modal-header-title">
             <h2 className="pixel-title">ONLINE 1v1 DUEL</h2>
             <p className="modal-sub">Supabase Realtime · Pohon &amp; ranting identik!</p>
           </div>
-          <span className="online-badge">SUPABASE LIVE</span>
+          <div className="modal-header-actions">
+            <span className="online-badge">LIVE</span>
+            <button
+              type="button"
+              className="modal-close-btn"
+              aria-label="Tutup"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
         </div>
+
+        <div className="modal-scroll-body">
 
         {!isSupabaseConfigured && (
           <div className="pixel-alert">
@@ -205,10 +217,6 @@ export function OnlineLobbyModal({
           </>
         )}
 
-        <div className="modal-footer">
-          <button type="button" className="pixel-btn btn-wood" onClick={onClose}>
-            TUTUP
-          </button>
         </div>
       </motion.div>
     </div>
