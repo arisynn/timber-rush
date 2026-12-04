@@ -178,7 +178,7 @@ export function App() {
   const recordedRunKeyRef = useRef<string | null>(null);
 
   const coins = profile ? profile.coins : localSave.coins;
-  const bestScore = Math.max(profile?.best_score ?? 0, localSave.bestScore ?? 0);
+  const bestScore = profile ? profile.best_score : localSave.bestScore;
   const unlockedPlayers = profile?.unlocked_players ?? localSave.unlockedPlayers;
   const unlockedTrees = profile?.unlocked_trees ?? localSave.unlockedTrees;
   const equippedPlayer = profile?.equipped_player ?? localSave.equippedPlayer;
@@ -486,14 +486,14 @@ export function App() {
       if (recordedRunKeyRef.current === runKey) return;
       recordedRunKeyRef.current = runKey;
 
-      const earnedTotalCoins = cur.coinsEarned + Math.floor(cur.score / 150);
+      const earnedTotalCoins = cur.coinsEarned + Math.floor(cur.score / 15);
       if (!isSupabaseConfigured) {
         setLocalSave((prev) => ({
           ...prev,
           bestScore: Math.max(prev.bestScore, cur.score),
           coins: prev.coins + earnedTotalCoins,
         }));
-        setLastReward({ xp: Math.round(cur.score / 10) + cur.level * 4, coins: earnedTotalCoins });
+        setLastReward({ xp: cur.score + cur.level * 4, coins: earnedTotalCoins });
         return;
       }
 
@@ -595,7 +595,7 @@ export function App() {
       mode: 'online',
       score: gameStateRef.current.score,
       level: gameStateRef.current.level,
-      coins: gameStateRef.current.coinsEarned + Math.floor(gameStateRef.current.score / 150),
+      coins: gameStateRef.current.coinsEarned + Math.floor(gameStateRef.current.score / 15),
       playerSkin: equippedPlayer,
       treeSkin: equippedTree,
       won,

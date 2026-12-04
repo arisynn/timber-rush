@@ -8,10 +8,10 @@ export const COMBO_WINDOW_MS = 1050;
 export const SEGMENTS_PER_LEVEL = 20;
 
 /**
- * Points per broken trunk start at 10 on Level 1, 11 on Level 2, 12 on Level 3, etc.
+ * Points per broken trunk start at 1 on Level 1, 2 on Level 2, 3 on Level 3, etc.
  */
 export function levelPointValue(level: number): number {
-  return 10 + Math.max(0, level - 1);
+  return Math.max(1, level);
 }
 
 export function computeLevel(segmentsBroken: number): number {
@@ -135,7 +135,7 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
       branch: snappedCurrentBranch ? 'none' : currentBottom.branch,
     };
     const nextSegments = [updatedBottom, ...state.segments.slice(1)];
-    const chipPoints = chainsawOn ? 4 : 2;
+    const chipPoints = chainsawOn ? 2 : 1;
     const newScore = state.score + chipPoints;
 
     let nextFever = chainsawOn
@@ -242,18 +242,18 @@ export function applyChop(state: GameState, side: Side, nowMs: number): ChopOutc
     nextSegments = [newBottom, ...nextSegments.slice(1)];
   }
 
-  const baseLogPoints = levelPointValue(newLevel);
-  const comboBonus = newCombo >= 15 ? 2 : newCombo >= 8 ? 1 : 0;
-  const toughScoreBonus = currentBottom.maxHp >= 2 ? currentBottom.maxHp * 3 : 0;
+  const baseLogPoints = levelPointValue(newLevel) * (chainsawOn ? 2 : 1);
+  const comboBonus = newCombo >= 15 ? 1 : 0;
+  const toughScoreBonus = currentBottom.maxHp >= 2 ? currentBottom.maxHp : 0;
   const powerScoreBonus =
     collectedPowerup === 'gem'
-      ? 30
+      ? 5
       : collectedPowerup === 'clock'
-        ? 25
+        ? 3
         : collectedPowerup === 'bolt'
-          ? 15
+          ? 2
           : 0;
-  const snapScoreBonus = shreddedBranch ? 5 : 0;
+  const snapScoreBonus = shreddedBranch ? 1 : 0;
   const pointsEarned =
     baseLogPoints + comboBonus + toughScoreBonus + powerScoreBonus + snapScoreBonus;
   const newScore = state.score + pointsEarned;

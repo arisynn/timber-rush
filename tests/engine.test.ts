@@ -60,21 +60,21 @@ test('high-height segments spawn multi-hit tough logs scaling from 2x up to 10x 
   assert.ok(powerupsSeen >= 3, `Expected deterministic powerups, got ${powerupsSeen}`);
 });
 
-test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scales score by level (10 -> 11 -> 12)', () => {
+test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scales score by level (1 -> 2 -> 3)', () => {
   const base = createInitialGameState(12345);
   base.timerMs = 2000;
   base.segments[0] = { id: 0, branch: 'none', hasCoin: false, barkSeed: 1, hp: 3, maxHp: 3, powerup: null };
   base.segments[1] = { id: 1, branch: 'none', hasCoin: false, barkSeed: 2, hp: 1, maxHp: 1, powerup: null };
   base.segments[2] = { id: 2, branch: 'none', hasCoin: false, barkSeed: 3, hp: 1, maxHp: 1, powerup: null };
 
-  assert.equal(levelPointValue(1), 10);
-  assert.equal(levelPointValue(2), 11);
-  assert.equal(levelPointValue(3), 12);
+  assert.equal(levelPointValue(1), 1);
+  assert.equal(levelPointValue(2), 2);
+  assert.equal(levelPointValue(3), 3);
 
   const hit1 = applyChop(base, 'left', 1000);
   assert.equal(hit1.segmentBroken, false);
   assert.equal(hit1.remainingHp, 2);
-  assert.equal(hit1.pointsEarned, 2);
+  assert.equal(hit1.pointsEarned, 1);
   assert.ok(hit1.timerBonusMs > 0);
 
   const hit2 = applyChop(hit1.state, 'left', 1200);
@@ -85,12 +85,12 @@ test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scale
   const hit3 = applyChop(hit2.state, 'left', 1400);
   assert.equal(hit3.segmentBroken, true);
   assert.equal(hit3.remainingHp, 0);
-  // Shattering 3x tough log gives level 1 base 10 pts + tough bonus AND big extra timer bonus!
-  assert.ok(hit3.pointsEarned >= 10);
+  // Shattering 3x tough log gives level 1 base 1 pt + 3 tough bonus = 4 AND big extra timer bonus!
+  assert.equal(hit3.pointsEarned, 4);
   assert.ok(hit3.timerBonusMs >= 500);
   assert.ok(hit3.state.timerMs > timerBeforeShatter);
 
-  // Advance across SEGMENTS_PER_LEVEL to verify Level 2 gives 11 base points!
+  // Advance across SEGMENTS_PER_LEVEL to verify Level 2 gives 2 base points!
   let cur = createInitialGameState(5555);
   cur.segments = cur.segments.map((s) => ({ ...s, branch: 'none', hp: 1, maxHp: 1, powerup: null }));
   for (let i = 0; i < SEGMENTS_PER_LEVEL - 1; i++) {
@@ -103,7 +103,7 @@ test('multi-hit tough log decrements HP, gives timer bonus on shatter, and scale
   const levelUpOutcome = applyChop(cur, 'left', 99_999);
   assert.equal(levelUpOutcome.leveledUp, true);
   assert.equal(levelUpOutcome.state.level, 2);
-  assert.equal(levelUpOutcome.pointsEarned, 11);
+  assert.equal(levelUpOutcome.pointsEarned, 2);
   // Level-Up shockwave should also clear incoming branch on segment[0] for safety
   assert.equal(levelUpOutcome.state.segments[0].branch, 'none');
 });
