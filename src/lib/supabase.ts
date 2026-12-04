@@ -367,54 +367,29 @@ export async function cancelWaitingRoom(roomId: number): Promise<void> {
     .eq('status', 'waiting');
 }
 
+export async function fetchTimberRoomById(roomId: number): Promise<TimberRoomRow | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from('timber_rooms').select('*').eq('id', roomId).maybeSingle();
+  if (error || !data) return null;
+  return data as TimberRoomRow;
+}
+
 export async function syncRoomPlayerProgress(params: {
   roomId: number;
   role: 'host' | 'guest';
   score: number;
   alive: boolean;
-  opponentScore: number;
-  opponentAlive: boolean;
+  opponentScore?: number;
+  opponentAlive?: boolean;
 }): Promise<TimberRoomRow | null> {
   if (!supabase) return null;
-
-  const patch: Record<string, unknown> =
-    params.role === 'host'
-      ? { host_score: params.score, host_alive: params.alive }
-      : { guest_score: params.score, guest_alive: params.alive };
-
-  // Determine match finish if both are KO, or survivor already beat KO'd opponent
-  let shouldFinish = false;
-  let winnerRole: 'host' | 'guest' | 'draw' | null = null;
-
-  const hostScore = params.role === 'host' ? params.score : params.opponentScore;
-  const guestScore = params.role === 'guest' ? params.score : params.opponentScore;
-  const hostAlive = params.role === 'host' ? params.alive : params.opponentAlive;
-  const guestAlive = params.role === 'guest' ? params.alive : params.opponentAlive;
-
-  if (!hostAlive && !guestAlive) {
-    shouldFinish = true;
-    winnerRole = hostScore > guestScore ? 'host' : guestScore > hostScore ? 'guest' : 'draw';
-  } else if (!hostAlive && guestAlive && guestScore > hostScore) {
-    shouldFinish = true;
-    winnerRole = 'guest';
-  } else if (!guestAlive && hostAlive && hostScore > guestScore) {
-    shouldFinish = true;
-    winnerRole = 'host';
-  }
-
-  if (shouldFinish && winnerRole) {
-    patch.status = 'finished';
-    patch.winner_role = winnerRole;
-  }
-
-  const { data } = await supabase
-    .from('timber_rooms')
-    .update(patch)
-    .eq('id', params.roomId)
-    .select()
-    .maybeSingle();
-
-  return (data as TimberRoomRow) ?? null;
+  const { data, error } = await supabase.rpc('sync_timber_room_progress', {
+    p_room_id: params.roomId,
+    p_score: Math.max(0, Math.floor(params.score)),
+    p_alive: params.alive,
+  });
+  if (error || !data) return null;
+  return data as TimberRoomRow;
 }
 
 export async function requestOnlineRematch(roomId: number): Promise<TimberRoomRow> {

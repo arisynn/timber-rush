@@ -22,6 +22,7 @@ import {
   createOnlineRoom,
   ensureSignedIn,
   equipCosmetic,
+  fetchTimberRoomById,
   findOrCreateQuickMatch,
   isSupabaseConfigured,
   joinOnlineRoom,
@@ -256,46 +257,72 @@ export function App() {
     });
   }, [displayName, bestScore, coins, unlockedPlayers, unlockedTrees, equippedPlayer, equippedTree]);
 
-  // Subscribe to active online room Postgres updates & Broadcast channel
+  // Subscribe to active online room Postgres updates, Broadcast channel & 1.5s polling fallback
   useEffect(() => {
     if (!activeRoom || !userId) return;
+    let active = true;
 
-    const channel = subscribeToTimberRoom(activeRoom.id, (updated) => {
+    const applyRoomSnapshot = (updated: TimberRoomRow) => {
+      if (!active) return;
       setActiveRoom(updated);
       if (updated.status === 'countdown' || updated.status === 'playing') {
         setLobbyOpen(false);
         setScreen('playing');
       }
+      if (updated.status === 'finished') {
+        setLobbyOpen(false);
+        setCountdownText(null);
+        if (!gameStateRef.current.gameOver) {
+          const stopped = { ...gameStateRef.current, gameOver: true };
+          gameStateRef.current = stopped;
+          setGameState(stopped);
+        }
+      }
       const oppName = myRole === 'host' ? updated.guest_name : updated.host_name;
       if (oppName) {
+        const dbOppScore = myRole === 'host' ? updated.guest_score : updated.host_score;
+        const dbOppAlive = myRole === 'host' ? updated.guest_alive : updated.host_alive;
         setRivalLive((prev) => ({
           name: oppName,
           playerSkin:
             (myRole === 'host' ? updated.guest_player_skin : updated.host_player_skin) || 'classic',
           treeSkin:
             (myRole === 'host' ? updated.guest_tree_skin : updated.host_tree_skin) || 'pine',
-          score: Math.max(
-            prev?.score ?? 0,
-            myRole === 'host' ? updated.guest_score : updated.host_score,
-          ),
+          score: Math.max(prev?.score ?? 0, dbOppScore),
           side: prev?.side ?? 'left',
           isChainsaw: prev?.isChainsaw ?? false,
-          alive: myRole === 'host' ? updated.guest_alive : updated.host_alive,
+          alive: dbOppAlive && (prev?.alive ?? true),
           lastChopAt: prev?.lastChopAt ?? 0,
         }));
       }
-    });
+    };
+
+    const channel = subscribeToTimberRoom(activeRoom.id, applyRoomSnapshot);
 
     const rt = createDuelRealtimeChannel({
       roomCode: activeRoom.code,
       userId,
       onRivalFrame: (rv) => {
-        setRivalLive(rv);
+        setRivalLive((prev) => ({
+          ...rv,
+          alive: prev ? prev.alive && rv.alive : rv.alive,
+          score: Math.max(prev?.score ?? 0, rv.score),
+        }));
       },
     });
     duelBroadcastRef.current = rt;
 
+    // Fallback polling in case mobile WebView suspends/misses Realtime WebSocket events
+    const pollTimer = window.setInterval(() => {
+      if (gameStateRef.current.gameOver && activeRoom.status === 'finished') return;
+      void fetchTimberRoomById(activeRoom.id).then((freshRoom) => {
+        if (freshRoom) applyRoomSnapshot(freshRoom);
+      });
+    }, 1500);
+
     return () => {
+      active = false;
+      window.clearInterval(pollTimer);
       if (channel) {
         void channel.unsubscribe();
       }
@@ -304,13 +331,62 @@ export function App() {
     };
   }, [activeRoom?.id, activeRoom?.code, myRole, userId]);
 
-  // Handle Online Countdown -> Playing transition
-  const lastStartedRoomStateRef = useRef<string | null>(null);
+  // Periodic DB score heartbeat during active Online 1v1 match so DB never holds stale 0 scores
   useEffect(() => {
-    if (!activeRoom || activeRoom.status !== 'countdown') return;
+    if (mode !== 'online' || !activeRoom || activeRoom.status !== 'playing' || !myRole) return;
+    let lastSentScore = -1;
+    const syncTimer = window.setInterval(() => {
+      const cur = gameStateRef.current;
+      if (cur.gameOver) return;
+      if (cur.score !== lastSentScore) {
+        lastSentScore = cur.score;
+        void syncRoomPlayerProgress({
+          roomId: activeRoom.id,
+          role: myRole,
+          score: cur.score,
+          alive: true,
+        }).then((updated) => {
+          if (updated) setActiveRoom(updated);
+        });
+      }
+    }, 1400);
+    return () => window.clearInterval(syncTimer);
+  }, [mode, activeRoom?.id, activeRoom?.status, myRole]);
+
+  // Handle Online Countdown -> Playing transition without ever cancelling mid-countdown on room updates!
+  const lastStartedRoomStateRef = useRef<string | null>(null);
+  const countdownIntervalRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (countdownIntervalRef.current !== null) {
+        window.clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeRoom) return;
+
+    // Safety unlock if room already transitioned to 'playing' before local countdown initialized
+    if (activeRoom.status === 'playing' && countdownIntervalRef.current === null && !gameStateRef.current.started) {
+      setCountdownText(null);
+      const startedState = { ...gameStateRef.current, started: true };
+      gameStateRef.current = startedState;
+      setGameState(startedState);
+      return;
+    }
+
+    if (activeRoom.status !== 'countdown') return;
     const key = `${activeRoom.id}:${activeRoom.seed}:countdown`;
     if (lastStartedRoomStateRef.current === key) return;
     lastStartedRoomStateRef.current = key;
+
+    if (countdownIntervalRef.current !== null) {
+      window.clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
 
     const fresh = createInitialGameState(activeRoom.seed);
     gameStateRef.current = fresh;
@@ -341,25 +417,28 @@ export function App() {
     setCountdownText(steps[0]);
     sfx.playCountdown(false);
 
-    const interval = window.setInterval(() => {
+    const roomIdSnapshot = activeRoom.id;
+    const roleSnapshot = myRole;
+    countdownIntervalRef.current = window.setInterval(() => {
       idx += 1;
       if (idx < steps.length) {
         setCountdownText(steps[idx]);
         sfx.playCountdown(idx === steps.length - 1);
       } else {
-        window.clearInterval(interval);
+        if (countdownIntervalRef.current !== null) {
+          window.clearInterval(countdownIntervalRef.current);
+          countdownIntervalRef.current = null;
+        }
         setCountdownText(null);
         const startedState = { ...gameStateRef.current, started: true };
         gameStateRef.current = startedState;
         setGameState(startedState);
-        if (myRole === 'host') {
-          void markRoomPlaying(activeRoom.id);
+        if (roleSnapshot === 'host') {
+          void markRoomPlaying(roomIdSnapshot);
         }
       }
     }, 650);
-
-    return () => window.clearInterval(interval);
-  }, [activeRoom, myRole]);
+  }, [activeRoom?.id, activeRoom?.seed, activeRoom?.status, myRole]);
 
   // 60fps Timer Drain Loop (only when actively playing!)
   useEffect(() => {
@@ -489,10 +568,14 @@ export function App() {
         role: myRole,
         score: gameState.score,
         alive: !gameState.gameOver,
-        opponentScore: rivalLive.score,
-        opponentAlive: false,
       }).then((updated) => {
-        if (updated) setActiveRoom(updated);
+        if (!updated) return;
+        setActiveRoom(updated);
+        if (updated.status === 'finished' && !gameStateRef.current.gameOver) {
+          const stopped = { ...gameStateRef.current, gameOver: true };
+          gameStateRef.current = stopped;
+          setGameState(stopped);
+        }
       });
     }
   }, [screen, mode, activeRoom, myRole, rivalLive, gameState.score, gameState.gameOver]);
@@ -631,7 +714,16 @@ export function App() {
     ],
   );
 
+  const clearCountdownTimer = useCallback(() => {
+    if (countdownIntervalRef.current !== null) {
+      window.clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    lastStartedRoomStateRef.current = null;
+  }, []);
+
   const startSoloGame = useCallback(() => {
+    clearCountdownTimer();
     if (activeRoom && activeRoom.status === 'waiting') {
       void cancelWaitingRoom(activeRoom.id);
     }
@@ -646,9 +738,10 @@ export function App() {
     const fresh = createInitialGameState(Math.floor(Math.random() * 9000000) + 1000);
     gameStateRef.current = fresh;
     setGameState(fresh);
-  }, [activeRoom]);
+  }, [activeRoom, clearCountdownTimer]);
 
   const returnToMenu = useCallback(() => {
+    clearCountdownTimer();
     if (activeRoom && activeRoom.status === 'waiting') {
       void cancelWaitingRoom(activeRoom.id);
     }
@@ -661,7 +754,7 @@ export function App() {
     const preview = createInitialGameState(Math.floor(Math.random() * 9000000) + 1000);
     gameStateRef.current = preview;
     setGameState(preview);
-  }, [activeRoom]);
+  }, [activeRoom, clearCountdownTimer]);
 
   const goToJorjiHub = useCallback(
     (tab: 'arcade' | 'leaderboard' | 'profile' = 'arcade') => {
@@ -837,12 +930,30 @@ export function App() {
 
   const duelResultLabel = useMemo(() => {
     if (mode !== 'online' || !activeRoom || !myRole) return null;
+    const oppName = myRole === 'host' ? activeRoom.guest_name || 'Lawan' : activeRoom.host_name;
+    const oppScore = Math.max(
+      rivalLive?.score ?? 0,
+      myRole === 'host' ? activeRoom.guest_score : activeRoom.host_score,
+    );
     if (activeRoom.status !== 'finished') {
-      return 'KAMU KO! Menunggu lawan selesai menebang...';
+      return `KAMU KO! Menunggu ${oppName} selesai...`;
     }
-    if (activeRoom.winner_role === 'draw') return 'SERI! Skor sama kuat!';
-    return activeRoom.winner_role === myRole ? '🏆 KAMU MENANG DUEL 1v1!' : '💀 LAWAN MENANG DUEL!';
-  }, [mode, activeRoom, myRole]);
+    if (activeRoom.winner_role === 'draw') {
+      return `Skor imbang vs ${oppName} (${oppScore} pts)`;
+    }
+    return activeRoom.winner_role === myRole
+      ? `Menang Duel 1v1 vs ${oppName} (${oppScore} pts)`
+      : `${oppName} menang (${oppScore} pts)`;
+  }, [mode, activeRoom, myRole, rivalLive?.score]);
+
+  const onlineFinished = mode === 'online' && activeRoom?.status === 'finished';
+  const modalHeadline = useMemo(() => {
+    if (onlineFinished && activeRoom && myRole) {
+      if (activeRoom.winner_role === 'draw') return '🤝 SERI 1v1!';
+      return activeRoom.winner_role === myRole ? '🏆 KAMU MENANG!' : '💀 KALAH DUEL!';
+    }
+    return gameState.deathReason === 'timeout' ? 'WAKTU HABIS!' : 'KENA RANTING!';
+  }, [onlineFinished, activeRoom, myRole, gameState.deathReason]);
 
   return (
     <div className="arcade-shell">
@@ -1158,7 +1269,7 @@ export function App() {
 
           {/* Game Over / Match Summary Spring Modal */}
           <AnimatePresence>
-            {gameState.gameOver && (
+            {(gameState.gameOver || onlineFinished) && (
               <motion.div
                 className="center-overlay"
                 initial={{ opacity: 0 }}
@@ -1171,9 +1282,7 @@ export function App() {
                   animate={{ scale: 1, y: 0, opacity: 1 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 24 }}
                 >
-                  <h2 className="gameover-title">
-                    {gameState.deathReason === 'timeout' ? 'WAKTU HABIS!' : 'KENA RANTING!'}
-                  </h2>
+                  <h2 className="gameover-title">{modalHeadline}</h2>
 
                   {duelResultLabel && <div className="duel-banner">{duelResultLabel}</div>}
 

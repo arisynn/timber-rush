@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { getPlayerSkin, getTreeSkin } from '../game/cosmetics.js';
 import type { PlayerSkinId } from '../game/types.js';
 import { fetchOpenRooms, isSupabaseConfigured, type TimberRoomRow } from '../lib/supabase.js';
-import { buildRoomInviteUrl } from '../lib/telegram.js';
+import { shareRoomInvite } from '../lib/telegram.js';
 
 interface OnlineLobbyModalProps {
   open: boolean;
@@ -56,14 +56,11 @@ export function OnlineLobbyModal({
   const fallbackAvatar = getPlayerSkin(equippedPlayer).portraitUrl;
   const myAvatar = avatarUrl || fallbackAvatar;
 
-  const handleCopyInvite = async (code: string) => {
-    const url = buildRoomInviteUrl(code);
-    try {
-      await navigator.clipboard.writeText(url);
+  const handleShareInvite = (code: string) => {
+    const res = shareRoomInvite(code, playerName);
+    if (!res.openedTelegramShare) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
     }
   };
 
@@ -124,9 +121,9 @@ export function OnlineLobbyModal({
                     <button
                       type="button"
                       className="pixel-btn btn-gold"
-                      onClick={() => handleCopyInvite(activeWaitingRoom.code)}
+                      onClick={() => handleShareInvite(activeWaitingRoom.code)}
                     >
-                      {copied ? 'LINK TERSALIN!' : 'COPY INVITE LINK'}
+                      {copied ? 'UNDANGAN SIAP!' : '📤 SHARE DUEL'}
                     </button>
                     <button type="button" className="pixel-btn btn-red" onClick={onCancelWaiting}>
                       BATALKAN ROOM

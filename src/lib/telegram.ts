@@ -253,3 +253,26 @@ export function buildRoomInviteUrl(code: string): string {
   }
   return `https://t.me/${botUsername}?startapp=timber_${cleanCode}`;
 }
+
+export function shareRoomInvite(
+  code: string,
+  hostName: string,
+): { openedTelegramShare: boolean } {
+  const url = buildRoomInviteUrl(code);
+  const text = `${hostName} ngajak duel Timber Rush! Tap tombol di bawah untuk langsung tanding 1v1:`;
+
+  const tg = getWebApp();
+  if (tg?.openTelegramLink) {
+    const shareLink = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    tg.openTelegramLink(shareLink);
+    return { openedTelegramShare: true };
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    void navigator.share({ title: 'Duel Timber Rush', text, url }).catch(() => {});
+    return { openedTelegramShare: true };
+  }
+
+  navigator.clipboard?.writeText(url).catch(() => {});
+  return { openedTelegramShare: false };
+}
